@@ -1,0 +1,109 @@
+[
+  {
+    "id": "open-meteo",
+    "name": "Open-Meteo & Copernicus CAMS",
+    "category": "İklim & Hava Kalitesi",
+    "revisionDate": "2022–2026 (30+ Sayısal Model)",
+    "defaultStatus": "LIVE",
+    "storeKey": "airQuality",
+    "note": "Anahtarsız anlık sıcaklık, deniz seviyesi basıncı (hPa), rüzgar, saatlik seri ve CAMS gazları (PM2.5/PM10/O3/NO2/SO2/CO)."
+  },
+  {
+    "id": "openaq",
+    "name": "OpenAQ (2026 Referans Ağı)",
+    "category": "İklim & Hava Kalitesi",
+    "revisionDate": "2026",
+    "defaultStatus": "CACHED",
+    "storeKey": "airQuality",
+    "note": "Küresel yer istasyonu hava kalitesi referans karşılaştırması."
+  },
+  {
+    "id": "usgs",
+    "name": "USGS Earthquake GeoJSON Feeds",
+    "category": "Afet & Jeoloji",
+    "revisionDate": "Canlı (60 sn yenileme)",
+    "defaultStatus": "LIVE",
+    "storeKey": "earthquakes",
+    "note": "significant / 4.5+ / 2.5+ / 1.0+ / all akışları (hour, day, week, month), PAGER alert, tsunami ve bbox alanları."
+  },
+  {
+    "id": "eonet",
+    "name": "NASA EONET v3",
+    "category": "Afet & Jeoloji",
+    "revisionDate": "2026",
+    "defaultStatus": "LIVE",
+    "storeKey": "eonet",
+    "note": "Aktif orman yangınları, tropikal fırtınalar, volkanlar ve buzdağı gözlemleri."
+  },
+  {
+    "id": "iss-tle",
+    "name": "Where the ISS at? & TLE API / CelesTrak",
+    "category": "Yörünge & Uzay",
+    "revisionDate": "2026",
+    "defaultStatus": "LIVE",
+    "storeKey": "iss",
+    "note": "ISS anlık yörünge konumu ve NORAD TLE çoklu uydu yörünge takibi."
+  },
+  {
+    "id": "noaa-swpc",
+    "name": "NOAA SWPC & RainViewer Radar",
+    "category": "Uzay Havası & Radar",
+    "revisionDate": "2026",
+    "defaultStatus": "LIVE",
+    "storeKey": "aurora",
+    "note": "30 dakikalık Kp/Aurora jeomanyetik tahmini ve RainViewer 10 dakikalık yağış/kar radarı."
+  },
+  {
+    "id": "nasa-gibs",
+    "name": "NASA GIBS Uydu Görüntüleri",
+    "category": "Uydu & Atmosfer",
+    "revisionDate": "Aralık 2026",
+    "defaultStatus": "CACHED",
+    "warning": "NASA Terra uydu gözlemleri 1 Aralık 2026 itibarıyla sona erdi; canlı bulut katmanı için Aqua/VIIRS ve NOAA nowCOAST IR aktiftir.",
+    "note": "WMTS/WMS küresel bulut ve atmosfer katmanları."
+  },
+  {
+    "id": "opensky-adsb",
+    "name": "OpenSky Network + adsb.lol / adsb.fi / airplanes.live",
+    "category": "Havacılık (ADS-B)",
+    "revisionDate": "Canlı (50 sn önbellek)",
+    "defaultStatus": "LIVE",
+    "storeKey": "flights",
+    "note": "OAuth2 ile 6.000–10.000+ küresel uçuş; yakınlaştırmada 250 nm yerel ADS-B yedek zinciri."
+  },
+  {
+    "id": "submarine-cables",
+    "name": "TeleGeography Submarine Cable Map",
+    "category": "Enerji & Altyapı",
+    "revisionDate": "Aralık 2026 Güncellemesi",
+    "defaultStatus": "CACHED",
+    "storeKey": "submarineCables",
+    "note": "Kıtalararası denizaltı fiber kablo güzergahları, iniş istasyonları ve Tbps kapasite verisi."
+  },
+  {
+    "id": "electricity-windy",
+    "name": "Electricity Maps & Windy Webcams v3 / Road511",
+    "category": "Enerji & Altyapı",
+    "revisionDate": "2026",
+    "defaultStatus": "FALLBACK",
+    "storeKey": "electricity",
+    "note": "Şebeke karbon yoğunluğu (gCO₂/kWh) ve HLS canlı şehir/trafik kamera akışları."
+  },
+  {
+    "id": "worldometer-un",
+    "name": "Worldometer / UN WPP 2024 Revizyonu",
+    "category": "Demografi & Sayaçlar",
+    "revisionDate": "UN WPP 2024 Revizyonu",
+    "defaultStatus": "MODEL",
+    "storeKey": "population",
+    "note": "Anlık doğum/ölüm/nüfus sayaçları World Bank & UN WPP 2024 yıllık oranlarından deterministik modelle üretilir."
+  },
+  {
+    "id": "eia-reserves",
+    "name": "EIA Küresel Enerji & Rezerv İstatistikleri",
+    "category": "Enerji & Rezervler",
+    "revisionDate": "Temmuz 2026 Revizyonu",
+    "defaultStatus": "MODEL",
+    "note": "Küresel enerji tüketimi ve fosil/yenilenebilir rezerv referansları Temmuz 2026 EIA revizyonuna göre etiketlenir."
+  }
+]

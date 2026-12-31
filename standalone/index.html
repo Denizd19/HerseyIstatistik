@@ -1,0 +1,1965 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HerŞeyİstatistik — Küresel Canlı Demografi ve Açık Veri Portalı</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <!-- D3-geo + TopoJSON + World Atlas (2D Vektörel Dünya Haritası) -->
+  <script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/topojson-client@3/dist/topojson-client.min.js"></script>
+  <!-- Chart.js (Grafikler) -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
+
+  <style>
+    :root {
+      --bg: #090d16;
+      --bg-panel: rgba(17, 24, 39, 0.78);
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(6, 182, 212, 0.45);
+      --text: #f3f4f6;
+      --muted: #9ca3af;
+      --cyan: #06b6d4;
+      --emerald: #10b981;
+      --amber: #f59e0b;
+      --rose: #f43f5e;
+      --violet: #8b5cf6;
+      --radius: 14px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background:
+        radial-gradient(circle at 12% 0%, rgba(6, 182, 212, 0.12), transparent 38%),
+        radial-gradient(circle at 88% 12%, rgba(16, 185, 129, 0.10), transparent 35%),
+        var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    .tabular { font-variant-numeric: tabular-nums; }
+
+    /* Top Bar */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      background: rgba(9, 13, 22, 0.86);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .topbar {
+      max-width: 1480px;
+      margin: 0 auto;
+      padding: 11px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .brand-group {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      font-weight: 800;
+      font-size: 1.12rem;
+      letter-spacing: -0.02em;
+      cursor: pointer;
+    }
+
+    .brand-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--cyan);
+      box-shadow: 0 0 12px var(--cyan);
+      animation: pulse 2s infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.55; transform: scale(0.85); }
+    }
+
+    @keyframes spin {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+
+    .status-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .status-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.7rem;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--muted);
+      white-space: nowrap;
+    }
+    .status-badge .s-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+    .status-badge.live { color: #67e8f9; border-color: rgba(6, 182, 212, 0.42); background: rgba(6, 182, 212, 0.14); }
+    .status-badge.live .s-dot { background: var(--cyan); box-shadow: 0 0 8px var(--cyan); }
+    .status-badge.snapshot { color: #fcd34d; border-color: rgba(245, 158, 11, 0.42); background: rgba(245, 158, 11, 0.14); }
+    .status-badge.snapshot .s-dot { background: var(--amber); box-shadow: 0 0 8px var(--amber); }
+    .status-badge.cache { color: #6ee7b7; border-color: rgba(16, 185, 129, 0.42); background: rgba(16, 185, 129, 0.12); }
+    .status-badge.cache .s-dot { background: var(--emerald); }
+    .status-badge.fallback { color: #fda4af; border-color: rgba(244, 63, 94, 0.42); background: rgba(244, 63, 94, 0.12); }
+    .status-badge.fallback .s-dot { background: var(--rose); }
+
+    .refresh-btn, .import-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px 9px;
+      border-radius: 999px;
+      font-size: 0.7rem;
+      font-weight: 600;
+      color: var(--muted);
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--border);
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.18s ease;
+    }
+    .import-btn { border-style: dashed; border-color: rgba(255, 255, 255, 0.16); }
+    .refresh-btn:hover { color: var(--text); border-color: var(--border-strong); background: rgba(6, 182, 212, 0.12); }
+    .import-btn:hover { color: #fcd34d; border-color: rgba(245, 158, 11, 0.5); background: rgba(245, 158, 11, 0.1); }
+    .refresh-btn:disabled { opacity: 0.55; cursor: wait; }
+    .refresh-icon { display: inline-block; font-size: 0.85rem; line-height: 1; }
+    .refresh-btn.loading .refresh-icon { animation: spin 0.9s linear infinite; }
+
+    .ticker {
+      display: flex;
+      gap: 16px;
+      font-size: 0.76rem;
+      color: var(--muted);
+      overflow-x: auto;
+      padding: 4px 0;
+    }
+    .ticker span { white-space: nowrap; }
+    .ticker span b { color: var(--text); margin-left: 4px; }
+    .ticker .t-birth b { color: #34d399; }
+    .ticker .t-death b { color: #fda4af; }
+    .ticker .t-net b { color: #67e8f9; }
+
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .search-box {
+      position: relative;
+    }
+
+    .search-input {
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      width: 210px;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+    .search-input:focus { border-color: var(--cyan); }
+
+    .search-dropdown {
+      position: absolute;
+      top: calc(100% + 6px);
+      right: 0;
+      width: 270px;
+      max-height: 280px;
+      overflow-y: auto;
+      background: rgba(15, 23, 42, 0.97);
+      border: 1px solid rgba(6, 182, 212, 0.35);
+      border-radius: 12px;
+      padding: 5px;
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.6);
+      backdrop-filter: blur(12px);
+      display: none;
+      z-index: 65;
+    }
+    .search-dropdown.open { display: block; }
+    .search-item {
+      width: 100%;
+      background: transparent;
+      border: 0;
+      color: var(--text);
+      text-align: left;
+      padding: 7px 10px;
+      border-radius: 8px;
+      cursor: pointer;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.78rem;
+    }
+    .search-item:hover { background: rgba(6, 182, 212, 0.16); }
+    .search-item small { color: var(--muted); font-size: 0.68rem; }
+
+    .pill {
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      padding: 5px 11px;
+      border-radius: 999px;
+      font-size: 0.76rem;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.16s ease;
+    }
+    .pill:hover { color: var(--text); border-color: rgba(255, 255, 255, 0.22); }
+    .pill.active {
+      background: rgba(6, 182, 212, 0.18);
+      border-color: var(--border-strong);
+      color: #67e8f9;
+    }
+    .pill.cat-pill.active {
+      background: rgba(16, 185, 129, 0.16);
+      border-color: rgba(16, 185, 129, 0.45);
+      color: #6ee7b7;
+    }
+    .pill.tr-btn.active, .pill.tr-btn:hover {
+      background: rgba(244, 63, 94, 0.18);
+      border-color: rgba(244, 63, 94, 0.5);
+      color: #fda4af;
+    }
+
+    /* Main Container */
+    main {
+      max-width: 1480px;
+      margin: 0 auto;
+      padding: 16px 20px 40px;
+      display: grid;
+      gap: 16px;
+    }
+
+    .glass {
+      background: var(--bg-panel);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+    }
+
+    /* KPI Live Counters */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 12px;
+    }
+
+    .kpi-card {
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      transition: border-color 0.2s, transform 0.2s;
+    }
+    .kpi-card:hover { border-color: rgba(6, 182, 212, 0.35); transform: translateY(-1px); }
+    .kpi-label { font-size: 0.75rem; color: var(--muted); display: flex; justify-content: space-between; gap: 6px; }
+    .kpi-val { font-size: 1.38rem; font-weight: 700; letter-spacing: -0.02em; }
+    .kpi-sub { font-size: 0.71rem; color: var(--emerald); }
+
+    /* Hero Map & Indicator Catalog */
+    .map-card {
+      padding: 16px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .catalog-bar {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .catalog-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .metric-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      padding-top: 8px;
+      border-top: 1px solid rgba(255, 255, 255, 0.06);
+    }
+
+    .map-title { font-size: 0.98rem; font-weight: 600; }
+    .map-sub { font-size: 0.75rem; color: var(--muted); }
+
+    .map-wrap {
+      width: 100%;
+      aspect-ratio: 2.12 / 1;
+      min-height: 290px;
+      position: relative;
+      border-radius: 10px;
+      background: rgba(5, 8, 14, 0.65);
+      border: 1px solid rgba(255, 255, 255, 0.05);
+      overflow: hidden;
+    }
+
+    #world-map { width: 100%; height: 100%; display: block; cursor: grab; }
+    #world-map:active { cursor: grabbing; }
+    .country {
+      stroke: rgba(255, 255, 255, 0.14);
+      stroke-width: 0.5px;
+      cursor: pointer;
+      transition: fill 0.22s ease, opacity 0.18s ease;
+    }
+    .country:hover { stroke: #ffffff; stroke-width: 1.2px; }
+    .country.selected { stroke: var(--amber); stroke-width: 1.8px; }
+
+    .map-zoom-controls {
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      z-index: 12;
+    }
+    .zoom-btn {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: rgba(9, 13, 22, 0.86);
+      color: var(--text);
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: border-color 0.15s, color 0.15s;
+    }
+    .zoom-btn:hover { border-color: var(--cyan); color: #67e8f9; }
+
+    .map-legend {
+      position: absolute;
+      bottom: 12px;
+      left: 12px;
+      background: rgba(9, 13, 22, 0.86);
+      border: 1px solid var(--border);
+      padding: 8px 10px;
+      border-radius: 10px;
+      font-size: 0.7rem;
+      color: var(--muted);
+      z-index: 10;
+    }
+    .legend-bar {
+      width: 155px;
+      height: 7px;
+      border-radius: 999px;
+      margin-top: 5px;
+      background: linear-gradient(90deg, #162336, #0891b2, #10b981, #f59e0b);
+    }
+    .legend-minmax {
+      display: flex;
+      justify-content: space-between;
+      margin-top: 4px;
+      font-size: 0.65rem;
+      color: #cbd5e1;
+    }
+
+    .map-loading-pill {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      font-weight: 600;
+      color: #67e8f9;
+      background: rgba(9, 13, 22, 0.9);
+      border: 1px solid rgba(6, 182, 212, 0.45);
+      display: none;
+      z-index: 12;
+    }
+    .map-loading-pill.show { display: inline-flex; align-items: center; gap: 6px; }
+
+    /* Tooltip */
+    #tooltip {
+      position: fixed;
+      pointer-events: none;
+      opacity: 0;
+      z-index: 60;
+      background: rgba(15, 23, 42, 0.95);
+      border: 1px solid rgba(6, 182, 212, 0.4);
+      backdrop-filter: blur(10px);
+      padding: 10px 12px;
+      border-radius: 10px;
+      font-size: 0.78rem;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+      transition: opacity 0.1s ease;
+      min-width: 185px;
+    }
+    #tooltip b { display: block; font-size: 0.86rem; margin-bottom: 3px; color: #fff; }
+    #tooltip .tt-val { color: var(--cyan); font-weight: 700; }
+    #tooltip .tt-meta { display: block; margin-top: 3px; font-size: 0.68rem; color: var(--muted); }
+
+    /* Toast */
+    #toast {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      z-index: 80;
+      max-width: 360px;
+      padding: 11px 14px;
+      border-radius: 12px;
+      font-size: 0.8rem;
+      font-weight: 500;
+      color: var(--text);
+      background: rgba(15, 23, 42, 0.96);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(12px);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+      opacity: 0;
+      transform: translateY(10px);
+      pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+    }
+    #toast.show { opacity: 1; transform: translateY(0); }
+    #toast.ok { border-color: rgba(16, 185, 129, 0.5); color: #d1fae5; }
+    #toast.err { border-color: rgba(244, 63, 94, 0.55); color: #ffe4e6; }
+
+    /* Charts Bento */
+    .charts-grid {
+      display: grid;
+      grid-template-columns: repeat(12, 1fr);
+      gap: 14px;
+    }
+    .chart-card { padding: 16px; }
+    .col-6 { grid-column: span 6; }
+    .col-4 { grid-column: span 4; }
+    .col-8 { grid-column: span 8; }
+    .chart-box { position: relative; height: 260px; margin-top: 10px; }
+
+    @media (max-width: 1024px) {
+      .col-6, .col-4, .col-8 { grid-column: span 12; }
+    }
+
+    /* Slide-over Country Drawer */
+    .drawer {
+      position: fixed;
+      top: 0;
+      right: -440px;
+      width: 420px;
+      max-width: 94vw;
+      height: 100vh;
+      z-index: 70;
+      background: rgba(11, 16, 27, 0.97);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border-left: 1px solid var(--border);
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      transition: right 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+      box-shadow: -12px 0 40px rgba(0, 0, 0, 0.6);
+      overflow-y: auto;
+    }
+    .drawer.open { right: 0; }
+    .drawer-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+    .close-btn {
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid var(--border);
+      color: var(--text);
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .close-btn:hover { border-color: rgba(255, 255, 255, 0.25); }
+
+    .drawer-meta-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 6px;
+    }
+    .meta-tag {
+      font-size: 0.68rem;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid var(--border);
+      color: #cbd5e1;
+    }
+
+    .live-demog-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+    }
+    .live-demog-box {
+      padding: 10px 11px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid var(--border);
+    }
+    .live-demog-box .ld-label { font-size: 0.68rem; color: var(--muted); }
+    .live-demog-box .ld-val { font-size: 1.05rem; font-weight: 700; margin-top: 3px; }
+    .live-demog-box .ld-rate { font-size: 0.65rem; color: var(--muted); margin-top: 2px; }
+
+    .drawer-cat-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin: 8px 0 6px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: #67e8f9;
+    }
+    .drawer-load-btn {
+      background: rgba(6, 182, 212, 0.14);
+      border: 1px solid rgba(6, 182, 212, 0.35);
+      color: #67e8f9;
+      border-radius: 999px;
+      padding: 2px 8px;
+      font-size: 0.66rem;
+      font-weight: 600;
+      cursor: pointer;
+      text-transform: none;
+      letter-spacing: 0;
+    }
+    .drawer-load-btn:hover { background: rgba(6, 182, 212, 0.25); }
+
+    .stat-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 11px;
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      font-size: 0.79rem;
+      cursor: pointer;
+      transition: border-color 0.15s;
+    }
+    .stat-row:hover { border-color: rgba(6, 182, 212, 0.4); }
+    .stat-row span { color: var(--muted); }
+    .stat-row .stat-right { text-align: right; }
+    .stat-row b { color: var(--text); display: block; }
+    .stat-row small { font-size: 0.65rem; color: var(--muted); }
+
+    footer {
+      text-align: center;
+      font-size: 0.74rem;
+      color: var(--muted);
+      padding: 16px 20px 28px;
+      line-height: 1.5;
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <div class="topbar">
+      <div class="brand-group">
+        <div class="brand" id="btn-home" title="Görünümü sıfırla">
+          <span class="brand-dot"></span>
+          HerŞey<span style="color:var(--cyan)">İstatistik</span>
+        </div>
+        <div class="status-wrap">
+          <span class="status-badge cache" id="data-status" title="Veri kaynağı durumu">
+            <span class="s-dot"></span>
+            <span id="data-status-text">Yükleniyor...</span>
+          </span>
+          <button type="button" class="refresh-btn" id="btn-refresh" title="World Bank önbelleğini temizle ve canlı verileri yenile">
+            <span class="refresh-icon">↻</span>
+            <span>Yenile</span>
+          </button>
+          <label class="import-btn" for="import-snapshot" title="Çevrimdışı veya file:// modunda yerel .json / .csv yedek dosyası yükle">
+            <span>⇪ Yedek Yükle</span>
+          </label>
+          <input id="import-snapshot" type="file" accept=".json,.csv,application/json,text/csv" hidden />
+        </div>
+      </div>
+
+      <!-- Global Live Ticker: Births, Deaths, Net Growth, CO2 -->
+      <div class="ticker tabular">
+        <span class="t-birth">Bugün Doğan (Dünya) <b id="tick-births">—</b></span>
+        <span class="t-death">Bugün Ölen (Dünya) <b id="tick-deaths">—</b></span>
+        <span class="t-net">Bugün Net Artış <b id="tick-net">—</b></span>
+        <span>CO₂ (Yıllık) <b id="tick-co2">—</b></span>
+      </div>
+
+      <div class="controls">
+        <div class="search-box" id="search-box">
+          <input id="search-country" class="search-input" type="text" autocomplete="off" placeholder="217+ ülke ara (ör. Türkiye)..." aria-label="Ülke ara" />
+          <div class="search-dropdown" id="search-dropdown"></div>
+        </div>
+        <button type="button" class="pill tr-btn" id="btn-turkey">Türkiye Odaklı</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- Live KPI Cards (Global & Türkiye Birth / Death / Population) -->
+    <section class="kpi-grid">
+      <div class="glass kpi-card">
+        <div class="kpi-label"><span>Dünya Toplam Nüfusu</span><span style="color:var(--cyan)">Canlı</span></div>
+        <div class="kpi-val tabular" id="kpi-world-pop">—</div>
+        <div class="kpi-sub" id="kpi-world-pop-sub">World Bank SP.POP.TOTL kalibreli</div>
+      </div>
+      <div class="glass kpi-card">
+        <div class="kpi-label"><span>Bugün Doğanlar (Dünya)</span><span style="color:var(--emerald)">Doğum</span></div>
+        <div class="kpi-val tabular" id="kpi-world-births" style="color:#34d399">—</div>
+        <div class="kpi-sub" id="kpi-world-births-sub">SP.DYN.CBRT.IN hızına göre</div>
+      </div>
+      <div class="glass kpi-card">
+        <div class="kpi-label"><span>Bugün Ölenler (Dünya)</span><span style="color:var(--rose)">Ölüm</span></div>
+        <div class="kpi-val tabular" id="kpi-world-deaths" style="color:#fda4af">—</div>
+        <div class="kpi-sub" id="kpi-world-deaths-sub">SP.DYN.CDRT.IN hızına göre</div>
+      </div>
+      <div class="glass kpi-card">
+        <div class="kpi-label"><span>Türkiye Anlık Nüfusu</span><span style="color:var(--amber)">TR</span></div>
+        <div class="kpi-val tabular" id="kpi-tr-pop">—</div>
+        <div class="kpi-sub" id="kpi-tr-pop-sub">Doğum &amp; ölüm dengesi canlı</div>
+      </div>
+    </section>
+
+    <!-- 2D World Map + Expandable Lazy-Loaded Indicator Catalog -->
+    <section class="glass map-card">
+      <div class="catalog-bar">
+        <div class="catalog-top">
+          <div>
+            <div class="map-title" id="map-heading">İnteraktif 2D Dünya Haritası — Toplam Nüfus</div>
+            <div class="map-sub" id="map-subtitle">217+ World Bank ekonomisi • Üzerine gelerek özet gör, tıklayarak canlı doğum/ölüm panelini aç.</div>
+          </div>
+          <div class="controls">
+            <input id="search-metric" class="search-input" style="width:200px;" type="text" placeholder="Gösterge ara (ör. Diyabet)..." aria-label="Gösterge ara" />
+          </div>
+        </div>
+
+        <!-- Category Tabs -->
+        <div class="controls" id="category-tabs"></div>
+
+        <!-- Lazy-Loaded Indicator Pills for Active Category -->
+        <div class="metric-row" id="metric-pills"></div>
+      </div>
+
+      <div class="map-wrap">
+        <svg id="world-map" viewBox="0 0 960 460"></svg>
+        <div class="map-loading-pill" id="map-loading">Gösterge yükleniyor...</div>
+        <div class="map-zoom-controls">
+          <button type="button" class="zoom-btn" id="zoom-in" title="Yakınlaştır">+</button>
+          <button type="button" class="zoom-btn" id="zoom-out" title="Uzaklaştır">−</button>
+          <button type="button" class="zoom-btn" id="zoom-reset" title="Görünümü sıfırla">⟲</button>
+        </div>
+        <div class="map-legend">
+          <div id="legend-label">Düşük → Yüksek (Toplam Nüfus)</div>
+          <div class="legend-bar"></div>
+          <div class="legend-minmax tabular">
+            <span id="legend-min">—</span>
+            <span id="legend-max">—</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Charts Bento -->
+    <section class="charts-grid">
+      <div class="glass chart-card col-6">
+        <div class="map-title" id="bar-title">Ülke Sıralaması (Toplam Nüfus)</div>
+        <div class="map-sub" id="bar-sub">Seçili göstergeye göre ilk 10 ülke</div>
+        <div class="chart-box"><canvas id="barChart"></canvas></div>
+      </div>
+
+      <div class="glass chart-card col-6">
+        <div class="map-title" id="line-title">Zaman Serisi (2018 – 2026)</div>
+        <div class="map-sub" id="line-sub">World Bank çok yıllı gerçek gözlem serisi</div>
+        <div class="chart-box"><canvas id="lineChart"></canvas></div>
+      </div>
+
+      <div class="glass chart-card col-4">
+        <div class="map-title">Küresel Enerji Dağılımı</div>
+        <div class="map-sub">Kaynak bazlı tahmini pay (%)</div>
+        <div class="chart-box"><canvas id="donutChart"></canvas></div>
+      </div>
+
+      <div class="glass chart-card col-8">
+        <div class="map-title">Küresel Ülke Karşılaştırma Tablosu</div>
+        <div class="map-sub" id="table-sub">Seçili göstergede öne çıkan ülkeler + Türkiye (detay için satıra tıkla)</div>
+        <div style="overflow-x:auto; margin-top:10px;">
+          <table style="width:100%; border-collapse:collapse; font-size:0.81rem;">
+            <thead>
+              <tr style="color:var(--muted); border-bottom:1px solid var(--border); text-align:left;">
+                <th style="padding:8px 6px;">Ülke</th>
+                <th style="padding:8px 6px;">Bölge</th>
+                <th style="padding:8px 6px;">Nüfus (M)</th>
+                <th style="padding:8px 6px;">Doğum (‰)</th>
+                <th style="padding:8px 6px;">Ölüm (‰)</th>
+                <th style="padding:8px 6px;" id="th-active">Seçili Gösterge</th>
+              </tr>
+            </thead>
+            <tbody id="summary-tbody" class="tabular"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="tooltip"></div>
+  <div id="toast" role="status" aria-live="polite"></div>
+
+  <!-- Slide-over Country Drawer (Live Birth/Death/Pop + Trend + Category Breakdown) -->
+  <aside class="drawer" id="drawer" aria-label="Ülke detay paneli">
+    <div class="drawer-head">
+      <div>
+        <h3 id="drawer-name">Ülke</h3>
+        <div class="map-sub" id="drawer-iso">ISO-3</div>
+        <div class="drawer-meta-pills" id="drawer-meta-pills"></div>
+      </div>
+      <button type="button" class="close-btn" id="drawer-close" aria-label="Paneli kapat">✕</button>
+    </div>
+
+    <!-- Per-Country Live Ticking Birth / Death / Net / Population Counters -->
+    <div class="live-demog-grid tabular">
+      <div class="live-demog-box">
+        <div class="ld-label">Anlık Nüfus</div>
+        <div class="ld-val" id="d-live-pop" style="color:#67e8f9">—</div>
+        <div class="ld-rate" id="d-rate-net">—</div>
+      </div>
+      <div class="live-demog-box">
+        <div class="ld-label">Bugün Net Artış</div>
+        <div class="ld-val" id="d-live-net" style="color:#fbbf24">—</div>
+        <div class="ld-rate">Doğum − Ölüm</div>
+      </div>
+      <div class="live-demog-box">
+        <div class="ld-label">Bugün Doğanlar</div>
+        <div class="ld-val" id="d-live-births" style="color:#34d399">—</div>
+        <div class="ld-rate" id="d-rate-birth">—</div>
+      </div>
+      <div class="live-demog-box">
+        <div class="ld-label">Bugün Ölenler</div>
+        <div class="ld-val" id="d-live-deaths" style="color:#fda4af">—</div>
+        <div class="ld-rate" id="d-rate-death">—</div>
+      </div>
+    </div>
+
+    <div>
+      <div class="map-sub" id="drawer-chart-title" style="margin-bottom:6px;">2018–2026 Eğilim (Seçili Gösterge)</div>
+      <div style="height:175px;"><canvas id="drawerChart"></canvas></div>
+    </div>
+
+    <div id="drawer-stats"></div>
+  </aside>
+
+  <footer>
+    HerŞeyİstatistik • 217+ World Bank ekonomisi • Canlı doğum/ölüm/nüfus motoru • 27 gösterge tembel yükleme (lazy-load) • 3 katmanlı çevrimdışı yedek (API → Yerel JSON/CSV → Önbellek)
+  </footer>
+
+  <script>
+    // =========================================================
+    // 1) SABİTLER & 27 GÖSTERGELİK WORLD BANK KATALOĞU
+    // =========================================================
+    const CACHE_VERSION = 'v3.1';
+    const WB_KEY_PREFIX = 'wb_v2_';
+    const WB_TTL_MS = 86400000; // 24 saat
+    const REGISTRY_TTL_MS = 7 * 86400000;
+    const ATLAS_CACHE_KEY = 'hersey_world_atlas_v1';
+    const REQUEST_TIMEOUT_MS = 9000;
+    const LOCAL_SNAPSHOT_JSON_URL = './data/worldbank-snapshot.json';
+    const LOCAL_SNAPSHOT_CSV_URL = './data/worldbank-snapshot.csv';
+    const SECONDS_PER_YEAR = 31536000;
+    const YEARS = [2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025, 2026];
+    const REQUIRED_CSV_HEADERS = ['iso3', 'isoNumeric', 'name', 'year', 'population', 'gdp', 'energy', 'internet', 'co2'];
+
+    const CATEGORIES = [
+      { id: 'demografi', label: 'Demografi & Canlılık' },
+      { id: 'saglik', label: 'Sağlık' },
+      { id: 'ekonomi', label: 'Ekonomi' },
+      { id: 'enerji', label: 'Enerji & Doğa' },
+      { id: 'teknoloji', label: 'Teknoloji & Eğitim' }
+    ];
+
+    const INDICATOR_CATALOG = [
+      // Demografi & Canlılık
+      { id: 'population', cat: 'demografi', label: 'Toplam Nüfus', code: 'SP.POP.TOTL', scale: 1e-6, unit: 'Milyon', suffix: 'M', decimals: 1, useSqrt: true, core: true },
+      { id: 'birthRate', cat: 'demografi', label: 'Doğum Oranı', code: 'SP.DYN.CBRT.IN', scale: 1, unit: '‰ (1000 kişi)', suffix: '‰', decimals: 1, useSqrt: false, core: true },
+      { id: 'deathRate', cat: 'demografi', label: 'Ölüm Oranı', code: 'SP.DYN.CDRT.IN', scale: 1, unit: '‰ (1000 kişi)', suffix: '‰', decimals: 1, useSqrt: false, core: true },
+      { id: 'fertility', cat: 'demografi', label: 'Doğurganlık Hızı', code: 'SP.DYN.TFRT.IN', scale: 1, unit: 'Çocuk/Kadın', suffix: '', decimals: 2, useSqrt: false, core: true },
+      { id: 'lifeExp', cat: 'demografi', label: 'Yaşam Beklentisi (Toplam)', code: 'SP.DYN.LE00.IN', scale: 1, unit: 'Yıl', suffix: ' yıl', decimals: 1, useSqrt: false, core: true },
+      { id: 'lifeExpMale', cat: 'demografi', label: 'Yaşam Beklentisi (Erkek)', code: 'SP.DYN.LE00.MA.IN', scale: 1, unit: 'Yıl', suffix: ' yıl', decimals: 1, useSqrt: false },
+      { id: 'lifeExpFemale', cat: 'demografi', label: 'Yaşam Beklentisi (Kadın)', code: 'SP.DYN.LE00.FE.IN', scale: 1, unit: 'Yıl', suffix: ' yıl', decimals: 1, useSqrt: false },
+      { id: 'netMigration', cat: 'demografi', label: 'Net Göç', code: 'SM.POP.NETM', scale: 1e-3, unit: 'Bin Kişi', suffix: 'B', decimals: 1, useSqrt: false },
+      { id: 'infantMort', cat: 'demografi', label: 'Bebek Ölüm Oranı', code: 'SP.DYN.IMRT.IN', scale: 1, unit: '‰ (Canlı Doğum)', suffix: '‰', decimals: 1, useSqrt: true },
+      { id: 'under5Mort', cat: 'demografi', label: '5 Yaş Altı Ölüm', code: 'SH.DYN.MORT', scale: 1, unit: '‰ (Canlı Doğum)', suffix: '‰', decimals: 1, useSqrt: true },
+
+      // Sağlık
+      { id: 'deathComm', cat: 'saglik', label: 'Bulaşıcı Ölüm Payı', code: 'SH.DTH.COMM.ZS', scale: 1, unit: '%', suffix: '%', decimals: 1, useSqrt: false },
+      { id: 'deathNcd', cat: 'saglik', label: 'Bulaşıcı Olmayan Ölüm', code: 'SH.DTH.NCOM.ZS', scale: 1, unit: '%', suffix: '%', decimals: 1, useSqrt: false },
+      { id: 'deathInjr', cat: 'saglik', label: 'Yaralanma Ölüm Payı', code: 'SH.DTH.INJR.ZS', scale: 1, unit: '%', suffix: '%', decimals: 1, useSqrt: false },
+      { id: 'hospBeds', cat: 'saglik', label: 'Hastane Yatağı', code: 'SH.MED.BEDS.ZS', scale: 1, unit: '/ 1000 Kişi', suffix: '', decimals: 1, useSqrt: false },
+      { id: 'immunMeasles', cat: 'saglik', label: 'Kızamık Aşılama', code: 'SH.IMM.MEAS', scale: 1, unit: '%', suffix: '%', decimals: 0, useSqrt: false },
+      { id: 'diabetes', cat: 'saglik', label: 'Diyabet Yaygınlığı', code: 'SH.STA.DIAB.ZS', scale: 1, unit: '%', suffix: '%', decimals: 1, useSqrt: false },
+
+      // Ekonomi
+      { id: 'gdp', cat: 'ekonomi', label: 'GSYİH (Cari $)', code: 'NY.GDP.MKTP.CD', scale: 1e-12, unit: 'Trilyon $', suffix: 'T $', decimals: 2, useSqrt: true },
+      { id: 'gdpPerCapita', cat: 'ekonomi', label: 'Kişi Başı GSYİH', code: 'NY.GDP.PCAP.CD', scale: 1, unit: '$', suffix: ' $', decimals: 0, useSqrt: true },
+      { id: 'poverty', cat: 'ekonomi', label: 'Aşırı Yoksulluk', code: 'SI.POV.DDAY', scale: 1, unit: '%', suffix: '%', decimals: 1, useSqrt: true },
+      { id: 'unemployment', cat: 'ekonomi', label: 'İşsizlik Oranı', code: 'SL.UEM.TOTL.ZS', scale: 1, unit: '%', suffix: '%', decimals: 1, useSqrt: false },
+      { id: 'inflation', cat: 'ekonomi', label: 'Enflasyon (TÜFE)', code: 'FP.CPI.TOTL.ZG', scale: 1, unit: '%', suffix: '%', decimals: 1, useSqrt: true },
+
+      // Enerji & Doğa
+      { id: 'energy', cat: 'enerji', label: 'Elektrik Tüketimi', code: 'EG.USE.ELEC.KH.PC', fallbackCode: 'EG.USE.PCAP.KG.OE', scale: 1, unit: 'kWh/kişi', suffix: ' kWh', decimals: 0, useSqrt: true },
+      { id: 'renewable', cat: 'enerji', label: 'Yenilenebilir Payı', code: 'EG.FEC.RNEW.ZS', scale: 1, unit: '%', suffix: '%', decimals: 1, useSqrt: false },
+      { id: 'co2', cat: 'enerji', label: 'Kişi Başı CO₂', code: 'EN.GHG.CO2.PC.CE.AR5', fallbackCode: 'EN.ATM.CO2E.KT', scale: 1, unit: 't CO₂e/kişi', suffix: ' t', decimals: 2, useSqrt: true },
+
+      // Teknoloji & Eğitim
+      { id: 'internet', cat: 'teknoloji', label: 'İnternet Kullanımı', code: 'IT.NET.USER.ZS', scale: 1, unit: '%', suffix: '%', decimals: 1, useSqrt: false },
+      { id: 'literacy', cat: 'teknoloji', label: 'Okuryazarlık Oranı', code: 'SE.ADT.LITR.ZS', scale: 1, unit: '%', suffix: '%', decimals: 1, useSqrt: false },
+      { id: 'primaryComp', cat: 'teknoloji', label: 'İlkokul Tamamlama', code: 'SE.PRM.CMPT.ZS', scale: 1, unit: '%', suffix: '%', decimals: 1, useSqrt: false }
+    ];
+
+    const INDICATOR_BY_ID = new Map(INDICATOR_CATALOG.map(m => [m.id, m]));
+
+    // =========================================================
+    // 2) ISO-3166 NUMERIC (world-atlas 110m) <-> ISO-3 TAM HARİTA
+    // =========================================================
+    const NUM_TO_ISO3 = {
+      '004': 'AFG', '008': 'ALB', '012': 'DZA', '024': 'AGO', '032': 'ARG',
+      '036': 'AUS', '040': 'AUT', '031': 'AZE', '044': 'BHS', '050': 'BGD',
+      '051': 'ARM', '056': 'BEL', '064': 'BTN', '068': 'BOL', '070': 'BIH',
+      '072': 'BWA', '076': 'BRA', '084': 'BLZ', '090': 'SLB', '096': 'BRN',
+      '100': 'BGR', '104': 'MMR', '108': 'BDI', '112': 'BLR', '116': 'KHM',
+      '120': 'CMR', '124': 'CAN', '140': 'CAF', '144': 'LKA', '148': 'TCD',
+      '152': 'CHL', '156': 'CHN', '158': 'TWN', '170': 'COL', '178': 'COG',
+      '180': 'COD', '188': 'CRI', '191': 'HRV', '192': 'CUB', '196': 'CYP',
+      '203': 'CZE', '204': 'BEN', '208': 'DNK', '214': 'DOM', '218': 'ECU',
+      '222': 'SLV', '226': 'GNQ', '231': 'ETH', '232': 'ERI', '233': 'EST',
+      '238': 'FLK', '242': 'FJI', '246': 'FIN', '250': 'FRA', '262': 'DJI',
+      '266': 'GAB', '268': 'GEO', '270': 'GMB', '275': 'PSE', '276': 'DEU',
+      '288': 'GHA', '300': 'GRC', '304': 'GRL', '320': 'GTM', '324': 'GIN',
+      '328': 'GUY', '332': 'HTI', '340': 'HND', '348': 'HUN', '352': 'ISL',
+      '356': 'IND', '360': 'IDN', '364': 'IRN', '368': 'IRQ', '372': 'IRL',
+      '376': 'ISR', '380': 'ITA', '384': 'CIV', '388': 'JAM', '392': 'JPN',
+      '398': 'KAZ', '400': 'JOR', '404': 'KEN', '408': 'PRK', '410': 'KOR',
+      '414': 'KWT', '417': 'KGZ', '418': 'LAO', '422': 'LBN', '426': 'LSO',
+      '428': 'LVA', '430': 'LBR', '434': 'LBY', '440': 'LTU', '442': 'LUX',
+      '450': 'MDG', '454': 'MWI', '458': 'MYS', '466': 'MLI', '478': 'MRT',
+      '484': 'MEX', '496': 'MNG', '498': 'MDA', '499': 'MNE', '504': 'MAR',
+      '508': 'MOZ', '512': 'OMN', '516': 'NAM', '524': 'NPL', '528': 'NLD',
+      '540': 'NCL', '548': 'VUT', '554': 'NZL', '558': 'NIC', '562': 'NER',
+      '566': 'NGA', '578': 'NOR', '586': 'PAK', '591': 'PAN', '598': 'PNG',
+      '600': 'PRY', '604': 'PER', '608': 'PHL', '616': 'POL', '620': 'PRT',
+      '624': 'GNB', '626': 'TLS', '630': 'PRI', '634': 'QAT', '642': 'ROU',
+      '643': 'RUS', '646': 'RWA', '682': 'SAU', '686': 'SEN', '688': 'SRB',
+      '694': 'SLE', '703': 'SVK', '704': 'VNM', '705': 'SVN', '706': 'SOM',
+      '710': 'ZAF', '716': 'ZWE', '724': 'ESP', '728': 'SSD', '729': 'SDN',
+      '732': 'ESH', '740': 'SUR', '748': 'SWZ', '752': 'SWE', '756': 'CHE',
+      '760': 'SYR', '762': 'TJK', '764': 'THA', '768': 'TGO', '780': 'TTO',
+      '784': 'ARE', '788': 'TUN', '792': 'TUR', '795': 'TKM', '800': 'UGA',
+      '804': 'UKR', '807': 'MKD', '818': 'EGY', '826': 'GBR', '834': 'TZA',
+      '840': 'USA', '854': 'BFA', '858': 'URY', '860': 'UZB', '862': 'VEN',
+      '887': 'YEM', '894': 'ZMB'
+    };
+
+    // world-atlas 110m içinde id'si olmayan özel poligonlar için isim eşlemesi
+    const FEATURE_NAME_TO_ISO3 = {
+      'Kosovo': 'XKX',
+      'Somaliland': 'SOM',
+      'N. Cyprus': 'CYP',
+      'Taiwan': 'TWN',
+      'W. Sahara': 'ESH'
+    };
+
+    const ISO3_TO_NUM = Object.fromEntries(
+      Object.entries(NUM_TO_ISO3).map(([num, iso3]) => [iso3, num])
+    );
+
+    const COUNTRY_NAMES_TR = {
+      TUR: 'Türkiye', USA: 'ABD', CHN: 'Çin', IND: 'Hindistan', DEU: 'Almanya',
+      JPN: 'Japonya', GBR: 'Birleşik Krallık', FRA: 'Fransa', BRA: 'Brezilya', RUS: 'Rusya',
+      CAN: 'Kanada', AUS: 'Avustralya', ITA: 'İtalya', KOR: 'Güney Kore', ESP: 'İspanya',
+      MEX: 'Meksika', IDN: 'Endonezya', SAU: 'Suudi Arabistan', NLD: 'Hollanda', POL: 'Polonya',
+      CHE: 'İsviçre', SWE: 'İsveç', NOR: 'Norveç', DNK: 'Danimarka', FIN: 'Finlandiya',
+      GRC: 'Yunanistan', AZE: 'Azerbaycan', IRN: 'İran', IRQ: 'Irak', EGY: 'Mısır',
+      PAK: 'Pakistan', BGD: 'Bangladeş', NGA: 'Nijerya', ZAF: 'Güney Afrika', ARG: 'Arjantin',
+      UKR: 'Ukrayna', KAZ: 'Kazakistan', UZB: 'Özbekistan', ARE: 'BAE', QAT: 'Katar',
+      XKX: 'Kosova', TWN: 'Tayvan', CYP: 'Kıbrıs', GEO: 'Gürcistan', BGR: 'Bulgaristan',
+      ROU: 'Romanya', HUN: 'Macaristan', AUT: 'Avusturya', BEL: 'Belçika', PRT: 'Portekiz'
+    };
+
+    const EMERGENCY_COUNTRIES = [
+      { iso3: 'TUR', iso2: 'TR', name: 'Türkiye', region: 'Avrupa & Orta Asya', income: 'Üst-Orta Gelir', capital: 'Ankara', lon: 32.86, lat: 39.93, population: 85.9, birthRate: 11.4, deathRate: 6.1, fertility: 1.51, lifeExp: 77.6, gdp: 1.60, internet: 89.8, energy: 3873, co2: 5.08 },
+      { iso3: 'USA', iso2: 'US', name: 'ABD', region: 'Kuzey Amerika', income: 'Yüksek Gelir', capital: 'Washington D.C.', lon: -77.03, lat: 38.89, population: 340.1, birthRate: 10.8, deathRate: 9.2, fertility: 1.62, lifeExp: 78.4, gdp: 29.85, internet: 94.3, energy: 12790, co2: 13.97 },
+      { iso3: 'CHN', iso2: 'CN', name: 'Çin', region: 'Doğu Asya & Pasifik', income: 'Üst-Orta Gelir', capital: 'Pekin', lon: 116.40, lat: 39.90, population: 1405.8, birthRate: 6.4, deathRate: 7.8, fertility: 1.01, lifeExp: 78.6, gdp: 19.41, internet: 80.6, energy: 6920, co2: 8.42 },
+      { iso3: 'IND', iso2: 'IN', name: 'Hindistan', region: 'Güney Asya', income: 'Alt-Orta Gelir', capital: 'Yeni Delhi', lon: 77.21, lat: 28.61, population: 1454.6, birthRate: 16.1, deathRate: 6.7, fertility: 1.98, lifeExp: 72.0, gdp: 4.29, internet: 59.1, energy: 1395, co2: 2.26 },
+      { iso3: 'DEU', iso2: 'DE', name: 'Almanya', region: 'Avrupa & Orta Asya', income: 'Yüksek Gelir', capital: 'Berlin', lon: 13.40, lat: 52.52, population: 84.8, birthRate: 8.3, deathRate: 12.1, fertility: 1.38, lifeExp: 81.2, gdp: 4.71, internet: 94.0, energy: 5790, co2: 6.58 },
+      { iso3: 'JPN', iso2: 'JP', name: 'Japonya', region: 'Doğu Asya & Pasifik', income: 'Yüksek Gelir', capital: 'Tokyo', lon: 139.69, lat: 35.69, population: 123.3, birthRate: 6.0, deathRate: 12.7, fertility: 1.20, lifeExp: 84.5, gdp: 4.24, internet: 94.6, energy: 7420, co2: 7.69 },
+      { iso3: 'GBR', iso2: 'GB', name: 'Birleşik Krallık', region: 'Avrupa & Orta Asya', income: 'Yüksek Gelir', capital: 'Londra', lon: -0.12, lat: 51.50, population: 69.1, birthRate: 10.0, deathRate: 9.7, fertility: 1.49, lifeExp: 81.4, gdp: 3.62, internet: 96.8, energy: 4280, co2: 3.99 },
+      { iso3: 'FRA', iso2: 'FR', name: 'Fransa', region: 'Avrupa & Orta Asya', income: 'Yüksek Gelir', capital: 'Paris', lon: 2.35, lat: 48.85, population: 68.6, birthRate: 9.9, deathRate: 9.4, fertility: 1.68, lifeExp: 83.0, gdp: 3.24, internet: 89.0, energy: 6640, co2: 3.64 },
+      { iso3: 'BRA', iso2: 'BR', name: 'Brezilya', region: 'Latin Amerika', income: 'Üst-Orta Gelir', capital: 'Brasília', lon: -47.88, lat: -15.79, population: 218.5, birthRate: 12.3, deathRate: 7.0, fertility: 1.62, lifeExp: 75.8, gdp: 2.45, internet: 86.5, energy: 2980, co2: 2.15 },
+      { iso3: 'NGA', iso2: 'NG', name: 'Nijerya', region: 'Sahra Altı Afrika', income: 'Alt-Orta Gelir', capital: 'Abuja', lon: 7.49, lat: 9.07, population: 232.7, birthRate: 33.4, deathRate: 11.4, fertility: 4.48, lifeExp: 54.5, gdp: 0.37, internet: 45.2, energy: 145, co2: 0.58 }
+    ];
+
+    function resolveFeatureIso3(d) {
+      if (d.id != null) {
+        const padded = String(d.id).padStart(3, '0');
+        if (NUM_TO_ISO3[padded]) return NUM_TO_ISO3[padded];
+      }
+      const pName = d.properties && d.properties.name;
+      if (pName && FEATURE_NAME_TO_ISO3[pName]) return FEATURE_NAME_TO_ISO3[pName];
+      return null;
+    }
+
+    // =========================================================
+    // 3) HERSEYSTATS: 3-KATMANLI ÖNBELLEK & SIFIR BAĞIMLILIKLI CSV PARSER
+    // =========================================================
+    const HerSeyStats = {
+      fmt: new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 0 }),
+      fmtDec: new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 1 }),
+      fmtDec2: new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 2 }),
+
+      readCache(key, ttlMs) {
+        try {
+          const raw = localStorage.getItem(key);
+          if (!raw) return null;
+          const parsed = JSON.parse(raw);
+          if (!parsed || parsed.version !== CACHE_VERSION) return null;
+          return {
+            data: parsed.data,
+            timestamp: parsed.timestamp,
+            stale: Date.now() - Number(parsed.timestamp || 0) >= ttlMs
+          };
+        } catch (_) { return null; }
+      },
+
+      readStaleCache(key) {
+        try {
+          const raw = localStorage.getItem(key);
+          if (!raw) return null;
+          const parsed = JSON.parse(raw);
+          if (!parsed || !parsed.data) return null;
+          return { data: parsed.data, timestamp: parsed.timestamp || null };
+        } catch (_) { return null; }
+      },
+
+      writeCache(key, data) {
+        try {
+          localStorage.setItem(key, JSON.stringify({
+            version: CACHE_VERSION,
+            timestamp: Date.now(),
+            data
+          }));
+        } catch (_) { /* QuotaExceededError safe */ }
+      },
+
+      clearWorldBankCache() {
+        try {
+          const keys = [];
+          for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            if (k && k.startsWith(WB_KEY_PREFIX)) keys.push(k);
+          }
+          keys.forEach(k => localStorage.removeItem(k));
+        } catch (_) {}
+      },
+
+      async fetchJsonWithTimeout(url, timeoutMs = REQUEST_TIMEOUT_MS) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), timeoutMs);
+        try {
+          const res = await fetch(url, { signal: controller.signal });
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          return await res.json();
+        } finally {
+          clearTimeout(timer);
+        }
+      },
+
+      async fetchWithCache(key, url, ttlMs, options = {}) {
+        const { transform = (d) => d, forceRefresh = false } = options;
+        const cached = forceRefresh ? null : this.readCache(key, ttlMs);
+        if (cached && !cached.stale) {
+          return { data: cached.data, source: 'cache', timestamp: cached.timestamp };
+        }
+        try {
+          const raw = await this.fetchJsonWithTimeout(url);
+          const transformed = transform(raw);
+          if (transformed == null) throw new Error('Empty payload');
+          this.writeCache(key, transformed);
+          return { data: transformed, source: 'live', timestamp: Date.now() };
+        } catch (_) {
+          const stale = cached || this.readStaleCache(key);
+          if (stale) return { data: stale.data, source: 'cache', timestamp: stale.timestamp };
+          return { data: null, source: 'fallback', timestamp: null };
+        }
+      },
+
+      parseCsvSnapshot(csvText) {
+        if (typeof csvText !== 'string' || !csvText.trim()) throw new Error('CSV içeriği boş.');
+        const clean = csvText.replace(/^\uFEFF/, '');
+        const records = [];
+        let row = [], field = '', inQuotes = false;
+
+        for (let i = 0; i < clean.length; i++) {
+          const ch = clean[i], next = clean[i + 1];
+          if (inQuotes) {
+            if (ch === '"' && next === '"') { field += '"'; i++; }
+            else if (ch === '"') inQuotes = false;
+            else field += ch;
+          } else {
+            if (ch === '"') inQuotes = true;
+            else if (ch === ',') { row.push(field.trim()); field = ''; }
+            else if (ch === '\r' && next === '\n') { row.push(field.trim()); if (row.some(c => c !== '')) records.push(row); row = []; field = ''; i++; }
+            else if (ch === '\n' || ch === '\r') { row.push(field.trim()); if (row.some(c => c !== '')) records.push(row); row = []; field = ''; }
+            else field += ch;
+          }
+        }
+        if (field.length > 0 || row.length > 0) { row.push(field.trim()); if (row.some(c => c !== '')) records.push(row); }
+        if (records.length < 2) throw new Error('Geçerli CSV satırı yok.');
+
+        const idx = {};
+        records[0].forEach((h, i) => { idx[h.trim()] = i; });
+        const missing = REQUIRED_CSV_HEADERS.filter(h => idx[h] === undefined);
+        if (missing.length > 0) throw new Error('Eksik CSV sütunları: ' + missing.join(', '));
+
+        const keys = ['population', 'gdp', 'energy', 'internet', 'co2'];
+        const metricsByKey = Object.fromEntries(keys.map(k => [k, { rows: {}, names: {} }]));
+
+        for (let r = 1; r < records.length; r++) {
+          const cols = records[r];
+          const iso3 = (cols[idx.iso3] || '').toUpperCase();
+          const yr = String(cols[idx.year] || '').trim();
+          const name = cols[idx.name] || iso3;
+          if (!iso3 || iso3.length !== 3 || !/^\d{4}$/.test(yr)) continue;
+          keys.forEach((k) => {
+            const raw = cols[idx[k]];
+            if (!raw || raw.toLowerCase() === 'null') return;
+            const n = Number(raw);
+            if (!Number.isFinite(n)) return;
+            if (!metricsByKey[k].rows[iso3]) metricsByKey[k].rows[iso3] = {};
+            metricsByKey[k].rows[iso3][yr] = n;
+            metricsByKey[k].names[iso3] = name;
+          });
+        }
+        return { dataVersion: 'csv-snapshot', generatedAt: new Date().toISOString(), format: 'csv', metricsByKey };
+      },
+
+      parseJsonSnapshot(obj) {
+        if (!obj || !Array.isArray(obj.countries) || obj.countries.length === 0) {
+          throw new Error('JSON snapshot geçerli bir "countries" dizisi içermiyor.');
+        }
+        const keys = ['population', 'gdp', 'energy', 'internet', 'co2'];
+        const metricsByKey = Object.fromEntries(keys.map(k => [k, { rows: {}, names: {} }]));
+        obj.countries.forEach((c) => {
+          if (!c || !c.iso3 || !c.years) return;
+          const iso3 = c.iso3.toUpperCase();
+          Object.entries(c.years).forEach(([yr, vals]) => {
+            if (!vals) return;
+            keys.forEach((k) => {
+              const n = Number(vals[k]);
+              if (vals[k] == null || vals[k] === '' || !Number.isFinite(n)) return;
+              if (!metricsByKey[k].rows[iso3]) metricsByKey[k].rows[iso3] = {};
+              metricsByKey[k].rows[iso3][String(yr)] = n;
+              metricsByKey[k].names[iso3] = c.name || iso3;
+            });
+          });
+        });
+        return {
+          dataVersion: obj.dataVersion || 'json-snapshot',
+          generatedAt: obj.generatedAt || new Date().toISOString(),
+          format: 'json',
+          metricsByKey
+        };
+      },
+
+      async fetchLocalSnapshot() {
+        try {
+          const raw = await this.fetchJsonWithTimeout(LOCAL_SNAPSHOT_JSON_URL, 2500);
+          return this.parseJsonSnapshot(raw);
+        } catch (_) {}
+        try {
+          const controller = new AbortController();
+          const t = setTimeout(() => controller.abort(), 2500);
+          try {
+            const res = await fetch(LOCAL_SNAPSHOT_CSV_URL, { signal: controller.signal });
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+            return this.parseCsvSnapshot(await res.text());
+          } finally { clearTimeout(t); }
+        } catch (_) { return null; }
+      }
+    };
+
+    // =========================================================
+    // 4) DURUM YÖNETİMİ, 217+ ÜLKE KAYDI & CANLI DEMOGRAFİ MOTORU
+    // =========================================================
+    const countryRegistry = new Map();
+    const indicatorStore = new Map();
+    const indicatorPromises = new Map();
+
+    let activeCategory = 'demografi';
+    let activeMetricId = 'population';
+    let selectedIso3 = 'TUR';
+    let mapPaths = null;
+    let mapSvg = null;
+    let mapZoomBehavior = null;
+    let mapProjection = null;
+    let barChart, lineChart, donutChart, drawerChart;
+    let liveSources = { live: 0, cache: 0, snapshot: 0 };
+
+    EMERGENCY_COUNTRIES.forEach((c) => {
+      countryRegistry.set(c.iso3, {
+        iso3: c.iso3,
+        iso2: c.iso2,
+        numId: ISO3_TO_NUM[c.iso3] || null,
+        name: c.name,
+        region: c.region,
+        income: c.income,
+        capital: c.capital,
+        lon: c.lon,
+        lat: c.lat
+      });
+    });
+
+    const liveModels = {
+      WLD: { pop: 8231642810, popYear: 2025, birthRate: 16.5, deathRate: 7.7 },
+      TUR: { pop: 85878556, popYear: 2025, birthRate: 11.4, deathRate: 6.1 }
+    };
+    const co2Anchor = { base: 37412850600, ts: Date.now(), rate: 1186.3 };
+
+    function computeDemographicRates(iso3) {
+      const latestFromStore = (metricId) => {
+        const store = indicatorStore.get(metricId);
+        if (!store || !store.rows || !store.rows[iso3]) return null;
+        const ym = store.rows[iso3];
+        const yrs = Object.keys(ym).map(Number).filter(Number.isFinite).sort((a, b) => a - b);
+        if (!yrs.length) return null;
+        const y = yrs[yrs.length - 1];
+        return { value: ym[String(y)], year: y };
+      };
+
+      const pObs = latestFromStore('population');
+      const bObs = latestFromStore('birthRate');
+      const dObs = latestFromStore('deathRate');
+      const fb = EMERGENCY_COUNTRIES.find(c => c.iso3 === iso3);
+      const def = liveModels[iso3];
+
+      const pop = pObs ? pObs.value : (def ? def.pop : (fb ? fb.population * 1e6 : null));
+      const popYear = pObs ? pObs.year : (def ? def.popYear : 2025);
+      const birthRate = bObs ? bObs.value : (def ? def.birthRate : (fb ? fb.birthRate : 16.0));
+      const deathRate = dObs ? dObs.value : (def ? def.deathRate : (fb ? fb.deathRate : 8.0));
+
+      if (!pop || !Number.isFinite(pop)) return null;
+
+      const birthsPerSec = (pop * (birthRate / 1000)) / SECONDS_PER_YEAR;
+      const deathsPerSec = (pop * (deathRate / 1000)) / SECONDS_PER_YEAR;
+      const netGrowthPerSec = birthsPerSec - deathsPerSec;
+      const midYearMs = Date.UTC(popYear, 6, 1);
+
+      return { pop, popYear, midYearMs, birthRate, deathRate, birthsPerSec, deathsPerSec, netGrowthPerSec };
+    }
+
+    function startLiveDemographyLoop() {
+      let lastPaint = 0;
+      const paint = (ts) => {
+        if (document.visibilityState !== 'hidden' && ts - lastPaint >= 90) {
+          lastPaint = ts;
+          const now = Date.now();
+          const midnight = new Date();
+          midnight.setHours(0, 0, 0, 0);
+          const secToday = Math.max(0, (now - midnight.getTime()) / 1000);
+
+          const setTxt = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
+
+          // 1) Dünya (WLD)
+          const wld = computeDemographicRates('WLD');
+          if (wld) {
+            const wPopNow = wld.pop + ((now - wld.midYearMs) / 1000) * wld.netGrowthPerSec;
+            const wBirths = wld.birthsPerSec * secToday;
+            const wDeaths = wld.deathsPerSec * secToday;
+            const wNet = wBirths - wDeaths;
+
+            setTxt('kpi-world-pop', HerSeyStats.fmt.format(wPopNow));
+            setTxt('kpi-world-births', '+' + HerSeyStats.fmt.format(wBirths));
+            setTxt('kpi-world-deaths', '-' + HerSeyStats.fmt.format(wDeaths));
+            setTxt('tick-births', '+' + HerSeyStats.fmt.format(wBirths));
+            setTxt('tick-deaths', '-' + HerSeyStats.fmt.format(wDeaths));
+            setTxt('tick-net', (wNet >= 0 ? '+' : '') + HerSeyStats.fmt.format(wNet));
+            setTxt('kpi-world-pop-sub', `Net +${HerSeyStats.fmtDec2.format(wld.netGrowthPerSec)} kişi / sn (${wld.popYear} WB)`);
+            setTxt('kpi-world-births-sub', `+${HerSeyStats.fmtDec2.format(wld.birthsPerSec)} doğum / sn (${HerSeyStats.fmtDec.format(wld.birthRate)}‰)`);
+            setTxt('kpi-world-deaths-sub', `-${HerSeyStats.fmtDec2.format(wld.deathsPerSec)} ölüm / sn (${HerSeyStats.fmtDec.format(wld.deathRate)}‰)`);
+          }
+
+          // 2) CO2 Ticker
+          setTxt('tick-co2', HerSeyStats.fmt.format(co2Anchor.base + ((now - co2Anchor.ts) / 1000) * co2Anchor.rate));
+
+          // 3) Türkiye KPI
+          const tr = computeDemographicRates('TUR');
+          if (tr) {
+            const trPopNow = tr.pop + ((now - tr.midYearMs) / 1000) * tr.netGrowthPerSec;
+            setTxt('kpi-tr-pop', HerSeyStats.fmt.format(trPopNow));
+            setTxt('kpi-tr-pop-sub', `Doğum +${HerSeyStats.fmtDec2.format(tr.birthsPerSec)}/sn • Ölüm -${HerSeyStats.fmtDec2.format(tr.deathsPerSec)}/sn`);
+          }
+
+          // 4) Açık olan Ülke Çekmecesi (seçili herhangi bir ülke)
+          const drawer = document.getElementById('drawer');
+          if (drawer && drawer.classList.contains('open') && selectedIso3) {
+            const sel = computeDemographicRates(selectedIso3);
+            if (sel) {
+              const sPop = sel.pop + ((now - sel.midYearMs) / 1000) * sel.netGrowthPerSec;
+              const sB = sel.birthsPerSec * secToday;
+              const sD = sel.deathsPerSec * secToday;
+              const sN = sB - sD;
+              setTxt('d-live-pop', HerSeyStats.fmt.format(sPop));
+              setTxt('d-live-births', '+' + HerSeyStats.fmt.format(sB));
+              setTxt('d-live-deaths', '-' + HerSeyStats.fmt.format(sD));
+              setTxt('d-live-net', (sN >= 0 ? '+' : '') + HerSeyStats.fmt.format(sN));
+              setTxt('d-rate-birth', `${HerSeyStats.fmtDec.format(sel.birthRate)}‰ • +${HerSeyStats.fmtDec2.format(sel.birthsPerSec)}/sn`);
+              setTxt('d-rate-death', `${HerSeyStats.fmtDec.format(sel.deathRate)}‰ • -${HerSeyStats.fmtDec2.format(sel.deathsPerSec)}/sn`);
+              setTxt('d-rate-net', `Net ${sel.netGrowthPerSec >= 0 ? '+' : ''}${HerSeyStats.fmtDec2.format(sel.netGrowthPerSec)}/sn`);
+            } else {
+              setTxt('d-live-pop', '—');
+              setTxt('d-live-births', '—');
+              setTxt('d-live-deaths', '—');
+              setTxt('d-live-net', '—');
+            }
+          }
+        }
+        requestAnimationFrame(paint);
+      };
+      requestAnimationFrame(paint);
+    }
+
+    // =========================================================
+    // 5) WORLD BANK REGISTRY (217+ EKONOMİ + KOORDİNAT) & LAZY LOADER
+    // =========================================================
+    async function loadCountryRegistry(forceRefresh = false) {
+      const url = 'https://api.worldbank.org/v2/country?format=json&per_page=350';
+      const res = await HerSeyStats.fetchWithCache(`${WB_KEY_PREFIX}registry_all`, url, REGISTRY_TTL_MS, {
+        forceRefresh,
+        transform: (raw) => {
+          if (!Array.isArray(raw) || !Array.isArray(raw[1])) return null;
+          return raw[1]
+            .filter(c => c && c.id && c.region && c.region.id !== 'NA')
+            .map(c => ({
+              iso3: c.id,
+              iso2: c.iso2Code || '',
+              numId: ISO3_TO_NUM[c.id] || null,
+              name: COUNTRY_NAMES_TR[c.id] || c.name,
+              nameEn: c.name || c.id,
+              region: c.region.value || 'Diğer',
+              income: (c.incomeLevel && c.incomeLevel.value) || '—',
+              capital: c.capitalCity || '—',
+              lon: c.longitude ? Number(c.longitude) : null,
+              lat: c.latitude ? Number(c.latitude) : null
+            }));
+        }
+      });
+
+      if (res.data && Array.isArray(res.data)) {
+        res.data.forEach(c => countryRegistry.set(c.iso3, c));
+        document.getElementById('map-subtitle').textContent =
+          `${countryRegistry.size} World Bank ekonomisi yüklü • Yakınlaştırabilir, arayabilir veya herhangi bir ülkeye tıklayarak canlı doğum/ölüm panelini açabilirsiniz.`;
+      }
+    }
+
+    function parseWbIndicator(raw) {
+      if (!Array.isArray(raw) || !Array.isArray(raw[1]) || raw[1].length === 0) return null;
+      const rows = {};
+      let count = 0;
+      for (let i = 0; i < raw[1].length; i++) {
+        const obs = raw[1][i];
+        if (!obs || obs.value == null) continue;
+        const iso3 = obs.countryiso3code;
+        if (!iso3 || iso3.length !== 3) continue;
+        if (!countryRegistry.has(iso3) && !ISO3_TO_NUM[iso3] && iso3 !== 'WLD' && iso3 !== 'XKX') continue;
+        const val = Number(obs.value);
+        if (!Number.isFinite(val)) continue;
+        if (!rows[iso3]) rows[iso3] = {};
+        rows[iso3][String(obs.date)] = val;
+        count++;
+      }
+      return count > 0 ? { rows, count } : null;
+    }
+
+    async function ensureIndicatorLoaded(metricId, forceRefresh = false) {
+      if (!forceRefresh && indicatorStore.has(metricId)) return indicatorStore.get(metricId);
+      if (!forceRefresh && indicatorPromises.has(metricId)) return indicatorPromises.get(metricId);
+
+      const meta = INDICATOR_BY_ID.get(metricId);
+      if (!meta) return null;
+
+      const task = (async () => {
+        const codes = meta.fallbackCode ? [meta.code, meta.fallbackCode] : [meta.code];
+        for (let i = 0; i < codes.length; i++) {
+          const code = codes[i];
+          const url = `https://api.worldbank.org/v2/country/all/indicator/${code}?date=2018:2026&format=json&per_page=20000`;
+          const res = await HerSeyStats.fetchWithCache(`${WB_KEY_PREFIX}${code}_2018_2026`, url, WB_TTL_MS, {
+            transform: parseWbIndicator,
+            forceRefresh
+          });
+          if (res.data && res.data.rows && Object.keys(res.data.rows).length > 0) {
+            const effectiveScale = code === 'EN.ATM.CO2E.KT' ? 1e-3 : meta.scale;
+            const entry = { rows: res.data.rows, code, scale: effectiveScale, source: res.source };
+            indicatorStore.set(metricId, entry);
+            if (res.source === 'live') liveSources.live++;
+            else if (res.source === 'cache') liveSources.cache++;
+            refreshStatusBadge();
+            return entry;
+          }
+        }
+        return null;
+      })();
+
+      indicatorPromises.set(metricId, task);
+      try { return await task; } finally { indicatorPromises.delete(metricId); }
+    }
+
+    function getCountryMetricValue(iso3, metricId) {
+      const store = indicatorStore.get(metricId);
+      if (store && store.rows && store.rows[iso3]) {
+        const ym = store.rows[iso3];
+        const yrs = Object.keys(ym).map(Number).filter(Number.isFinite).sort((a, b) => a - b);
+        if (yrs.length) {
+          const y = yrs[yrs.length - 1];
+          return { value: ym[String(y)] * store.scale, year: y, source: store.source };
+        }
+      }
+      const fb = EMERGENCY_COUNTRIES.find(c => c.iso3 === iso3);
+      if (fb && fb[metricId] != null) {
+        return { value: fb[metricId], year: 2025, source: 'fallback' };
+      }
+      return null;
+    }
+
+    function getCountrySeries(iso3, metricId) {
+      const store = indicatorStore.get(metricId);
+      if (store && store.rows && store.rows[iso3]) {
+        const ym = store.rows[iso3];
+        let last = null;
+        return YEARS.map((yr) => {
+          const v = ym[String(yr)];
+          if (v != null && Number.isFinite(v)) last = v * store.scale;
+          return last != null ? +last.toFixed(4) : null;
+        });
+      }
+      const fb = EMERGENCY_COUNTRIES.find(c => c.iso3 === iso3);
+      if (fb && fb[metricId] != null) {
+        return YEARS.map((_, i) => +(fb[metricId] * (1 - 0.02 * (YEARS.length - 1 - i) * 0.45)).toFixed(2));
+      }
+      return YEARS.map(() => null);
+    }
+
+    function formatMetric(value, meta) {
+      if (value == null || !Number.isFinite(value)) return '—';
+      const nf = meta.decimals === 0 ? HerSeyStats.fmt : meta.decimals === 2 ? HerSeyStats.fmtDec2 : HerSeyStats.fmtDec;
+      if (meta.suffix === '%') return '%' + nf.format(value);
+      return `${nf.format(value)}${meta.suffix}`;
+    }
+
+    let toastTimer = null;
+    function showToast(msg, tone = 'ok') {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.className = `show ${tone}`;
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { el.className = ''; }, 4000);
+    }
+
+    function setStatusBadge(mode, text, title) {
+      const badge = document.getElementById('data-status');
+      badge.className = `status-badge ${mode}`;
+      document.getElementById('data-status-text').textContent = text;
+      badge.title = title || text;
+    }
+
+    function refreshStatusBadge() {
+      const nowStr = new Date().toLocaleTimeString('tr-TR');
+      if (liveSources.snapshot > 0) {
+        setStatusBadge('snapshot', 'Yerel Snapshot (JSON/CSV)', `Yerel snapshot aktif • ${nowStr}`);
+      } else if (liveSources.live > 0) {
+        setStatusBadge('live', `Canlı World Bank (${indicatorStore.size} gösterge)`, `Sürüm: ${CACHE_VERSION} • ${nowStr}`);
+      } else if (liveSources.cache > 0) {
+        setStatusBadge('cache', `Önbellek (${indicatorStore.size} gösterge)`, `24 saat TTL localStorage • ${nowStr}`);
+      } else {
+        setStatusBadge('fallback', 'Çevrimdışı Yedek', 'Dahili acil yedek aktif');
+      }
+    }
+
+    function applyParsedSnapshot(snap, isManual = false) {
+      Object.entries(snap.metricsByKey).forEach(([k, entry]) => {
+        if (!entry || Object.keys(entry.rows).length === 0) return;
+        const meta = INDICATOR_BY_ID.get(k);
+        if (!meta) return;
+        const scale = k === 'population' ? 1e-6 : 1;
+        const rows = {};
+        Object.entries(entry.rows).forEach(([iso3, ym]) => {
+          rows[iso3] = {};
+          Object.entries(ym).forEach(([yr, v]) => {
+            rows[iso3][yr] = k === 'population' ? v * 1e6 : v;
+          });
+        });
+        indicatorStore.set(k, { rows, code: snap.format.toUpperCase() + ' Snapshot', scale, source: 'snapshot' });
+      });
+      liveSources.snapshot++;
+      refreshStatusBadge();
+      updateAll();
+      if (isManual) showToast(`Yerel ${snap.format.toUpperCase()} yedeği yüklendi (${snap.dataVersion}).`, 'ok');
+    }
+
+    // =========================================================
+    // 6) KATALOG ARAYÜZÜ (KATEGORİ SEKMELERİ + ARAMA + TEMBEL YÜKLEME)
+    // =========================================================
+    function renderCatalogUI(filterText = '') {
+      const q = filterText.trim().toLocaleLowerCase('tr-TR');
+      const catEl = document.getElementById('category-tabs');
+      catEl.innerHTML = CATEGORIES.map(cat => `
+        <button type="button" class="pill cat-pill ${cat.id === activeCategory && !q ? 'active' : ''}" data-cat="${cat.id}">
+          ${cat.label}
+        </button>
+      `).join('');
+
+      catEl.querySelectorAll('button').forEach(btn => {
+        btn.addEventListener('click', () => {
+          activeCategory = btn.dataset.cat;
+          document.getElementById('search-metric').value = '';
+          renderCatalogUI('');
+          const firstInCat = INDICATOR_CATALOG.find(m => m.cat === activeCategory);
+          if (firstInCat) selectMetric(firstInCat.id);
+        });
+      });
+
+      const list = q
+        ? INDICATOR_CATALOG.filter(m =>
+            m.label.toLocaleLowerCase('tr-TR').includes(q) ||
+            m.code.toLocaleLowerCase('tr-TR').includes(q))
+        : INDICATOR_CATALOG.filter(m => m.cat === activeCategory);
+
+      const pillsEl = document.getElementById('metric-pills');
+      pillsEl.innerHTML = list.map(m => `
+        <button type="button" class="pill ${m.id === activeMetricId ? 'active' : ''}" data-metric="${m.id}" title="${m.code} (${m.unit})">
+          ${m.label}
+        </button>
+      `).join('');
+
+      pillsEl.querySelectorAll('button').forEach(btn => {
+        btn.addEventListener('click', () => selectMetric(btn.dataset.metric));
+      });
+    }
+
+    async function selectMetric(metricId) {
+      activeMetricId = metricId;
+      const meta = INDICATOR_BY_ID.get(metricId);
+      if (meta) activeCategory = meta.cat;
+      renderCatalogUI(document.getElementById('search-metric').value);
+
+      const loadBadge = document.getElementById('map-loading');
+      if (!indicatorStore.has(metricId)) {
+        loadBadge.textContent = `${meta.label} (${meta.code}) yükleniyor...`;
+        loadBadge.classList.add('show');
+        await ensureIndicatorLoaded(metricId);
+        loadBadge.classList.remove('show');
+      }
+
+      updateAll();
+      if (document.getElementById('drawer').classList.contains('open')) {
+        openDrawer(selectedIso3);
+      }
+    }
+
+    // =========================================================
+    // 7) 2D DÜNYA HARİTASI (D3-geo + TopoJSON + Zoom/Pan)
+    // =========================================================
+    function zoomToCoords(lon, lat, scale = 3.2) {
+      if (!mapSvg || !mapZoomBehavior || !mapProjection) return;
+      if (!Number.isFinite(lon) || !Number.isFinite(lat)) return;
+      const pt = mapProjection([lon, lat]);
+      if (!pt) return;
+      const t = d3.zoomIdentity.translate(480 - pt[0] * scale, 230 - pt[1] * scale).scale(scale);
+      mapSvg.transition().duration(500).call(mapZoomBehavior.transform, t);
+    }
+
+    function resetMapZoom() {
+      if (!mapSvg || !mapZoomBehavior) return;
+      mapSvg.transition().duration(400).call(mapZoomBehavior.transform, d3.zoomIdentity);
+    }
+
+    async function initMap() {
+      const worldUrl = 'https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json';
+      const atlasRes = await HerSeyStats.fetchWithCache(ATLAS_CACHE_KEY, worldUrl, REGISTRY_TTL_MS);
+      const topology = atlasRes.data;
+      if (!topology) {
+        document.getElementById('map-subtitle').textContent = 'Harita verisi yüklenemedi (internet bağlantısını kontrol et).';
+        return;
+      }
+
+      mapSvg = d3.select('#world-map');
+      const g = mapSvg.append('g').attr('class', 'map-layer');
+      mapProjection = d3.geoNaturalEarth1().scale(172).translate([480, 248]);
+      const path = d3.geoPath().projection(mapProjection);
+
+      mapZoomBehavior = d3.zoom()
+        .scaleExtent([1, 7])
+        .translateExtent([[-80, -40], [1040, 500]])
+        .on('zoom', (event) => {
+          g.attr('transform', event.transform);
+          g.selectAll('.country').style('stroke-width', (0.55 / Math.sqrt(event.transform.k)) + 'px');
+        });
+      mapSvg.call(mapZoomBehavior);
+
+      const features = topojson
+        .feature(topology, topology.objects.countries)
+        .features
+        .filter(f => String(f.id).padStart(3, '0') !== '010');
+
+      const tooltip = document.getElementById('tooltip');
+
+      mapPaths = g.selectAll('path')
+        .data(features)
+        .enter()
+        .append('path')
+        .attr('class', 'country')
+        .attr('d', path)
+        .on('mousemove', (event, d) => {
+          const iso3 = resolveFeatureIso3(d);
+          const reg = iso3 ? countryRegistry.get(iso3) : null;
+          const name = (reg && reg.name) || (iso3 && COUNTRY_NAMES_TR[iso3]) || (d.properties && d.properties.name) || 'Bölge';
+          const meta = INDICATOR_BY_ID.get(activeMetricId);
+          const obs = iso3 ? getCountryMetricValue(iso3, activeMetricId) : null;
+
+          if (obs && obs.value != null) {
+            tooltip.innerHTML =
+              `<b>${name} (${iso3})</b>` +
+              `${meta.label}: <span class="tt-val tabular">${formatMetric(obs.value, meta)}</span>` +
+              `<span class="tt-meta">${obs.year} • Canlı doğum/ölüm için tıkla</span>`;
+          } else {
+            tooltip.innerHTML = `<b>${name}${iso3 ? ' (' + iso3 + ')' : ''}</b><span class="tt-meta">Bu gösterge için gözlem yok</span>`;
+          }
+
+          tooltip.style.left = Math.min(window.innerWidth - 215, event.clientX + 14) + 'px';
+          tooltip.style.top = Math.min(window.innerHeight - 95, event.clientY + 14) + 'px';
+          tooltip.style.opacity = '1';
+        })
+        .on('mouseleave', () => { tooltip.style.opacity = '0'; })
+        .on('click', (event, d) => {
+          const iso3 = resolveFeatureIso3(d);
+          if (iso3) openDrawer(iso3);
+        });
+
+      updateAll();
+    }
+
+    function updateMap() {
+      if (!mapPaths) return;
+      const meta = INDICATOR_BY_ID.get(activeMetricId);
+      const vals = [];
+      countryRegistry.forEach((_, iso3) => {
+        const obs = getCountryMetricValue(iso3, activeMetricId);
+        if (obs && Number.isFinite(obs.value)) vals.push(obs.value);
+      });
+
+      const min = vals.length ? Math.min(...vals) : 0;
+      const max = vals.length ? Math.max(...vals) : 1;
+      const interp = d3.interpolateRgbBasis(['#162336', '#0891b2', '#10b981', '#f59e0b']);
+      const scale = meta.useSqrt && min >= 0
+        ? d3.scaleSequentialSqrt().domain([min, max]).interpolator(interp)
+        : d3.scaleSequential().domain([min, max]).interpolator(interp);
+
+      mapPaths
+        .attr('fill', d => {
+          const iso3 = resolveFeatureIso3(d);
+          const obs = iso3 ? getCountryMetricValue(iso3, activeMetricId) : null;
+          return obs && Number.isFinite(obs.value) ? scale(obs.value) : '#131b2b';
+        })
+        .classed('selected', d => resolveFeatureIso3(d) === selectedIso3);
+
+      document.getElementById('map-heading').textContent = `İnteraktif 2D Dünya Haritası — ${meta.label}`;
+      document.getElementById('legend-label').textContent = `Düşük → Yüksek (${meta.label} • ${meta.code})`;
+      document.getElementById('legend-min').textContent = vals.length ? formatMetric(min, meta) : '—';
+      document.getElementById('legend-max').textContent = vals.length ? formatMetric(max, meta) : '—';
+    }
+
+    // =========================================================
+    // 8) GRAFİKLER (Chart.js) & TABLO & ÇEKMECE
+    // =========================================================
+    function initCharts() {
+      Chart.defaults.color = '#9ca3af';
+      Chart.defaults.borderColor = 'rgba(255,255,255,0.06)';
+      Chart.defaults.font.family = 'Inter, system-ui, sans-serif';
+
+      barChart = new Chart(document.getElementById('barChart'), {
+        type: 'bar',
+        data: { labels: [], datasets: [{ data: [], backgroundColor: 'rgba(6,182,212,0.75)', borderRadius: 6 }] },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          animation: { duration: 200 },
+          plugins: {
+            legend: { display: false },
+            tooltip: { callbacks: { label: (ctx) => formatMetric(ctx.parsed.y, INDICATOR_BY_ID.get(activeMetricId)) } }
+          },
+          scales: { y: { beginAtZero: true } }
+        }
+      });
+
+      lineChart = new Chart(document.getElementById('lineChart'), {
+        type: 'line',
+        data: {
+          labels: YEARS,
+          datasets: [{ label: '', data: [], borderColor: '#06b6d4', backgroundColor: 'rgba(6,182,212,0.14)', fill: true, tension: 0.32, spanGaps: true }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          animation: { duration: 200 },
+          plugins: { legend: { labels: { color: '#e5e7eb' } } }
+        }
+      });
+
+      donutChart = new Chart(document.getElementById('donutChart'), {
+        type: 'doughnut',
+        data: {
+          labels: ['Fosil (Petrol/Gaz/Kömür)', 'Güneş & Rüzgar', 'Hidroelektrik', 'Nükleer'],
+          datasets: [{ data: [62, 16, 13, 9], backgroundColor: ['#f59e0b', '#10b981', '#06b6d4', '#8b5cf6'], borderWidth: 0 }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          cutout: '64%',
+          plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, padding: 12 } } }
+        }
+      });
+
+      drawerChart = new Chart(document.getElementById('drawerChart'), {
+        type: 'line',
+        data: {
+          labels: YEARS,
+          datasets: [{ data: [], borderColor: '#10b981', backgroundColor: 'rgba(16,185,129,0.15)', fill: true, tension: 0.32, spanGaps: true }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          animation: { duration: 200 },
+          plugins: { legend: { display: false } }
+        }
+      });
+    }
+
+    function updateChartsAndTable() {
+      const meta = INDICATOR_BY_ID.get(activeMetricId);
+      const ranked = [];
+      countryRegistry.forEach((reg, iso3) => {
+        const obs = getCountryMetricValue(iso3, activeMetricId);
+        if (obs && Number.isFinite(obs.value)) ranked.push({ reg, value: obs.value });
+      });
+      ranked.sort((a, b) => b.value - a.value);
+      const top10 = ranked.slice(0, 10);
+
+      document.getElementById('bar-title').textContent = `Ülke Sıralaması (${meta.label})`;
+      document.getElementById('bar-sub').textContent = `${ranked.length} ülke arasından ilk 10 (${meta.unit})`;
+      barChart.data.labels = top10.map(x => x.reg.name);
+      barChart.data.datasets[0].data = top10.map(x => x.value);
+      barChart.data.datasets[0].backgroundColor = top10.map(x =>
+        x.reg.iso3 === 'TUR' ? 'rgba(244,63,94,0.82)' : (x.reg.iso3 === selectedIso3 ? 'rgba(245,158,11,0.88)' : 'rgba(6,182,212,0.75)')
+      );
+      barChart.update();
+
+      const selReg = countryRegistry.get(selectedIso3) || { name: selectedIso3 };
+      document.getElementById('line-title').textContent = `${selReg.name} — ${meta.label} (2018–2026)`;
+      document.getElementById('line-sub').textContent = `World Bank v2 (${meta.code}) çok yıllı seri`;
+      lineChart.data.datasets[0].label = `${selReg.name} (${meta.unit})`;
+      lineChart.data.datasets[0].data = getCountrySeries(selectedIso3, activeMetricId);
+      lineChart.update();
+
+      document.getElementById('th-active').textContent = meta.label;
+      const rows = ranked.slice(0, 8);
+      const trReg = countryRegistry.get('TUR');
+      if (trReg && !rows.some(r => r.reg.iso3 === 'TUR')) {
+        const trObs = getCountryMetricValue('TUR', activeMetricId);
+        rows.push({ reg: trReg, value: trObs ? trObs.value : null });
+      }
+
+      const tbody = document.getElementById('summary-tbody');
+      tbody.innerHTML = rows.map(({ reg, value }) => {
+        const pop = getCountryMetricValue(reg.iso3, 'population');
+        const br = getCountryMetricValue(reg.iso3, 'birthRate');
+        const dr = getCountryMetricValue(reg.iso3, 'deathRate');
+        return `
+          <tr style="border-bottom:1px solid rgba(255,255,255,0.04); cursor:pointer;" data-iso3="${reg.iso3}">
+            <td style="padding:8px 6px; font-weight:600; color:${reg.iso3 === 'TUR' ? '#fda4af' : '#f3f4f6'}">${reg.name}</td>
+            <td style="padding:8px 6px; color:var(--muted);">${reg.region || '—'}</td>
+            <td style="padding:8px 6px;">${pop ? HerSeyStats.fmtDec.format(pop.value) + 'M' : '—'}</td>
+            <td style="padding:8px 6px; color:#34d399;">${br ? HerSeyStats.fmtDec.format(br.value) + '‰' : '—'}</td>
+            <td style="padding:8px 6px; color:#fda4af;">${dr ? HerSeyStats.fmtDec.format(dr.value) + '‰' : '—'}</td>
+            <td style="padding:8px 6px; color:var(--cyan); font-weight:600;">${formatMetric(value, meta)}</td>
+          </tr>`;
+      }).join('');
+
+      tbody.querySelectorAll('tr').forEach(tr => {
+        tr.addEventListener('click', () => openDrawer(tr.dataset.iso3));
+      });
+    }
+
+    function openDrawer(iso3) {
+      selectedIso3 = iso3;
+      const reg = countryRegistry.get(iso3) || { iso3, name: COUNTRY_NAMES_TR[iso3] || iso3, region: '—', income: '—', capital: '—', lon: null, lat: null };
+      document.getElementById('drawer-name').textContent = reg.name;
+      const coordTxt = Number.isFinite(reg.lat) && Number.isFinite(reg.lon)
+        ? ` • ${reg.lat.toFixed(2)}°, ${reg.lon.toFixed(2)}°`
+        : '';
+      document.getElementById('drawer-iso').textContent = `ISO-3: ${reg.iso3}${reg.iso2 ? ' • ISO-2: ' + reg.iso2 : ''}${coordTxt}`;
+      document.getElementById('drawer-meta-pills').innerHTML = `
+        <span class="meta-tag">${reg.region}</span>
+        <span class="meta-tag">${reg.income}</span>
+        ${reg.capital && reg.capital !== '—' ? `<span class="meta-tag">Başkent: ${reg.capital}</span>` : ''}
+      `;
+
+      const meta = INDICATOR_BY_ID.get(activeMetricId);
+      document.getElementById('drawer-chart-title').textContent = `2018–2026 Eğilim (${meta.label})`;
+      drawerChart.data.datasets[0].data = getCountrySeries(iso3, activeMetricId);
+      drawerChart.update();
+
+      // Kategori bazlı breakdown kartları (her kategoride tek tıkla tembel yükleme)
+      const container = document.getElementById('drawer-stats');
+      container.innerHTML = CATEGORIES.map((cat) => {
+        const catMetrics = INDICATOR_CATALOG.filter(m => m.cat === cat.id);
+        const loadedCount = catMetrics.filter(m => indicatorStore.has(m.id)).length;
+        const rowsHtml = catMetrics
+          .filter(m => indicatorStore.has(m.id) || m.core || m.id === activeMetricId)
+          .map(m => {
+            const obs = getCountryMetricValue(iso3, m.id);
+            return `
+              <div class="stat-row" data-metric="${m.id}">
+                <span>${m.label}</span>
+                <div class="stat-right">
+                  <b class="tabular">${obs ? formatMetric(obs.value, m) : '—'}</b>
+                  <small>${obs ? obs.year + ' verisi' : 'Yüklemek için tıkla'}</small>
+                </div>
+              </div>`;
+          }).join('');
+
+        return `
+          <div>
+            <div class="drawer-cat-head">
+              <span>${cat.label} (${loadedCount}/${catMetrics.length})</span>
+              ${loadedCount < catMetrics.length ? `<button type="button" class="drawer-load-btn" data-load-cat="${cat.id}">Kategoriyi Yükle</button>` : ''}
+            </div>
+            <div style="display:flex; flex-direction:column; gap:6px;">
+              ${rowsHtml || '<div class="map-sub" style="padding:4px 2px;">Henüz yüklenmedi — "Kategoriyi Yükle" ile çekebilirsiniz.</div>'}
+            </div>
+          </div>`;
+      }).join('');
+
+      container.querySelectorAll('.stat-row[data-metric]').forEach(row => {
+        row.addEventListener('click', () => selectMetric(row.dataset.metric));
+      });
+
+      container.querySelectorAll('button[data-load-cat]').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          const catId = btn.dataset.loadCat;
+          btn.textContent = 'Yükleniyor...';
+          btn.disabled = true;
+          const ids = INDICATOR_CATALOG.filter(m => m.cat === catId).map(m => m.id);
+          await Promise.allSettled(ids.map(id => ensureIndicatorLoaded(id)));
+          openDrawer(selectedIso3);
+        });
+      });
+
+      document.getElementById('drawer').classList.add('open');
+      updateAll();
+    }
+
+    function updateAll() {
+      updateMap();
+      updateChartsAndTable();
+    }
+
+    // =========================================================
+    // 9) BAŞLATMA & ETKİLEŞİMLER
+    // =========================================================
+    async function bootstrap(forceRefresh = false) {
+      const btn = document.getElementById('btn-refresh');
+      btn.classList.add('loading');
+      btn.disabled = true;
+
+      if (forceRefresh) {
+        HerSeyStats.clearWorldBankCache();
+        indicatorStore.clear();
+        liveSources = { live: 0, cache: 0, snapshot: 0 };
+        setStatusBadge('cache', 'Yenileniyor...', 'World Bank API v2 sorgulanıyor...');
+      }
+
+      await loadCountryRegistry(forceRefresh);
+      const coreIds = INDICATOR_CATALOG.filter(m => m.core).map(m => m.id);
+      await Promise.allSettled(coreIds.map(id => ensureIndicatorLoaded(id, forceRefresh)));
+
+      if (indicatorStore.size === 0) {
+        const snap = await HerSeyStats.fetchLocalSnapshot();
+        if (snap) applyParsedSnapshot(snap, false);
+      }
+
+      refreshStatusBadge();
+      updateAll();
+      btn.classList.remove('loading');
+      btn.disabled = false;
+    }
+
+    document.getElementById('btn-home').addEventListener('click', () => {
+      resetMapZoom();
+      document.getElementById('btn-turkey').classList.remove('active');
+      document.getElementById('drawer').classList.remove('open');
+    });
+    document.getElementById('btn-refresh').addEventListener('click', () => bootstrap(true));
+    document.getElementById('btn-turkey').addEventListener('click', (e) => {
+      const active = e.currentTarget.classList.toggle('active');
+      if (active) {
+        zoomToCoords(35.24, 38.96, 3.4);
+        openDrawer('TUR');
+      } else {
+        resetMapZoom();
+      }
+    });
+    document.getElementById('zoom-in').addEventListener('click', () => {
+      if (mapSvg && mapZoomBehavior) mapSvg.transition().duration(250).call(mapZoomBehavior.scaleBy, 1.4);
+    });
+    document.getElementById('zoom-out').addEventListener('click', () => {
+      if (mapSvg && mapZoomBehavior) mapSvg.transition().duration(250).call(mapZoomBehavior.scaleBy, 1 / 1.4);
+    });
+    document.getElementById('zoom-reset').addEventListener('click', resetMapZoom);
+
+    document.getElementById('drawer-close').addEventListener('click', () => {
+      document.getElementById('drawer').classList.remove('open');
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        document.getElementById('drawer').classList.remove('open');
+        document.getElementById('search-dropdown').classList.remove('open');
+      }
+    });
+
+    // 217+ Ülke Anlık Arama Açılır Listesi
+    const searchInput = document.getElementById('search-country');
+    const searchDrop = document.getElementById('search-dropdown');
+
+    function renderSearchDropdown(query) {
+      const q = query.trim().toLocaleLowerCase('tr-TR');
+      if (!q) {
+        searchDrop.classList.remove('open');
+        return;
+      }
+      const matches = [];
+      for (const reg of countryRegistry.values()) {
+        if (
+          reg.name.toLocaleLowerCase('tr-TR').includes(q) ||
+          (reg.nameEn && reg.nameEn.toLocaleLowerCase('tr-TR').includes(q)) ||
+          reg.iso3.toLocaleLowerCase('tr-TR').includes(q) ||
+          (reg.iso2 && reg.iso2.toLocaleLowerCase('tr-TR') === q) ||
+          (reg.capital && reg.capital.toLocaleLowerCase('tr-TR').includes(q))
+        ) {
+          matches.push(reg);
+          if (matches.length >= 10) break;
+        }
+      }
+      if (!matches.length) {
+        searchDrop.innerHTML = '<div style="padding:8px 10px; font-size:0.76rem; color:#9ca3af;">Eşleşen ülke bulunamadı.</div>';
+      } else {
+        searchDrop.innerHTML = matches.map(r => `
+          <button type="button" class="search-item" data-iso3="${r.iso3}">
+            <span>${r.name}</span>
+            <small>${r.iso3} • ${r.region}</small>
+          </button>
+        `).join('');
+        searchDrop.querySelectorAll('button').forEach(b => {
+          b.addEventListener('click', () => {
+            const iso3 = b.dataset.iso3;
+            const reg = countryRegistry.get(iso3);
+            searchDrop.classList.remove('open');
+            searchInput.value = reg ? reg.name : iso3;
+            if (reg && Number.isFinite(reg.lon) && Number.isFinite(reg.lat)) {
+              zoomToCoords(reg.lon, reg.lat, 3.0);
+            }
+            openDrawer(iso3);
+          });
+        });
+      }
+      searchDrop.classList.add('open');
+    }
+
+    searchInput.addEventListener('input', (e) => renderSearchDropdown(e.target.value));
+    searchInput.addEventListener('focus', (e) => { if (e.target.value.trim()) renderSearchDropdown(e.target.value); });
+    searchInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        const firstBtn = searchDrop.querySelector('button[data-iso3]');
+        if (firstBtn) firstBtn.click();
+      }
+    });
+    document.addEventListener('click', (e) => {
+      if (!document.getElementById('search-box').contains(e.target)) {
+        searchDrop.classList.remove('open');
+      }
+    });
+
+    document.getElementById('search-metric').addEventListener('input', (e) => {
+      renderCatalogUI(e.target.value);
+    });
+
+    document.getElementById('import-snapshot').addEventListener('change', async (e) => {
+      const file = e.target.files && e.target.files[0];
+      e.target.value = '';
+      if (!file) return;
+      try {
+        const text = await file.text();
+        const isCsv = file.name.toLowerCase().endsWith('.csv') || (!text.trim().startsWith('{') && text.includes(','));
+        const parsed = isCsv
+          ? HerSeyStats.parseCsvSnapshot(text)
+          : HerSeyStats.parseJsonSnapshot(JSON.parse(text));
+        applyParsedSnapshot(parsed, true);
+      } catch (err) {
+        showToast('Geçersiz yedek dosyası: ' + (err && err.message ? err.message : 'Bilinmeyen biçim'), 'err');
+      }
+    });
+
+    renderCatalogUI('');
+    initCharts();
+    initMap();
+    startLiveDemographyLoop();
+    bootstrap(false);
+  </script>
+</body>
+</html>

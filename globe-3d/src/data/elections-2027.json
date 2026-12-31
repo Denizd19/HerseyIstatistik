@@ -1,0 +1,282 @@
+[
+  {
+    "countryIso2": "FR",
+    "countryIso3": "FRA",
+    "countryNameTr": "Fransa",
+    "hasElectionIn2027": true,
+    "electionType": "Cumhurbaşkanlığı Seçimi (İki Turlu)",
+    "dateOrWindow": "Nisan – Mayıs 2027 (Anayasal Pencere)",
+    "status": "Anayasal Takvim",
+    "sourceNote": "Fransa Anayasası 5 yıllık cumhurbaşkanlığı döngüsü (2022 sonrası); resmi gün henüz ilan edilmedi."
+  },
+  {
+    "countryIso2": "NG",
+    "countryIso3": "NGA",
+    "countryNameTr": "Nijerya",
+    "hasElectionIn2027": true,
+    "electionType": "Devlet Başkanlığı ve Ulusal Meclis Seçimi",
+    "dateOrWindow": "Şubat – Mart 2027 (Anayasal Pencere)",
+    "status": "Anayasal Takvim",
+    "sourceNote": "INEC 4 yıllık genel seçim döngüsü (2023 sonrası); kesin tarih INEC takvimiyle netleşecek."
+  },
+  {
+    "countryIso2": "KE",
+    "countryIso3": "KEN",
+    "countryNameTr": "Kenya",
+    "hasElectionIn2027": true,
+    "electionType": "Devlet Başkanlığı, Parlamento ve Yerel Seçimler",
+    "dateOrWindow": "Ağustos 2027 (Anayasal Takvim: Ağustos'un ikinci Salısı)",
+    "status": "Anayasal Takvim",
+    "sourceNote": "Kenya Anayasası Madde 101/136 gereği 5 yıllık sabit takvim (2022 sonrası)."
+  },
+  {
+    "countryIso2": "PL",
+    "countryIso3": "POL",
+    "countryNameTr": "Polonya",
+    "hasElectionIn2027": true,
+    "electionType": "Parlamento Seçimi (Sejm ve Senato)",
+    "dateOrWindow": "Ekim – Kasım 2027 (Anayasal Pencere)",
+    "status": "Anayasal Takvim",
+    "sourceNote": "4 yıllık parlamento dönemi (Ekim 2023 sonrası); kesin tarih cumhurbaşkanı kararıyla açıklanır."
+  },
+  {
+    "countryIso2": "ES",
+    "countryIso3": "ESP",
+    "countryNameTr": "İspanya",
+    "hasElectionIn2027": true,
+    "electionType": "Genel Parlamento Seçimi (Cortes Generales) & Bölgesel Seçimler",
+    "dateOrWindow": "Mayıs 2027 (Bölgesel) / En geç Ağustos 2027 (Genel)",
+    "status": "Anayasal Takvim",
+    "sourceNote": "Temmuz 2023 genel seçimi sonrası 4 yıllık azami yasama süresi."
+  },
+  {
+    "countryIso2": "GR",
+    "countryIso3": "GRC",
+    "countryNameTr": "Yunanistan",
+    "hasElectionIn2027": true,
+    "electionType": "Parlamento Seçimi",
+    "dateOrWindow": "En geç Haziran – Temmuz 2027",
+    "status": "Anayasal Takvim",
+    "sourceNote": "Haziran 2023 genel seçimi sonrası 4 yıllık olağan parlamento dönemi."
+  },
+  {
+    "countryIso2": "AR",
+    "countryIso3": "ARG",
+    "countryNameTr": "Arjantin",
+    "hasElectionIn2027": true,
+    "electionType": "Devlet Başkanlığı ve Kongre Seçimi",
+    "dateOrWindow": "Ekim – Kasım 2027 (Anayasal Pencere)",
+    "status": "Anayasal Takvim",
+    "sourceNote": "4 yıllık devlet başkanlığı döngüsü (2023 sonrası); kesin gün resmi seçim kurulu takviminde duyurulur."
+  },
+  {
+    "countryIso2": "FI",
+    "countryIso3": "FIN",
+    "countryNameTr": "Finlandiya",
+    "hasElectionIn2027": true,
+    "electionType": "Parlamento Seçimi (Eduskunta)",
+    "dateOrWindow": "Nisan 2027 (Planlanan: Nisan'ın 3. Pazarı)",
+    "status": "Planlandı",
+    "sourceNote": "Finlandiya Seçim Kanunu 4 yıllık olağan takvim (Nisan 2023 sonrası)."
+  },
+  {
+    "countryIso2": "CH",
+    "countryIso3": "CHE",
+    "countryNameTr": "İsviçre",
+    "hasElectionIn2027": true,
+    "electionType": "Federal Parlamento Seçimi",
+    "dateOrWindow": "Ekim 2027 (Planlanan Pencere)",
+    "status": "Planlandı",
+    "sourceNote": "4 yıllık federal yasama döngüsü (Ekim 2023 sonrası)."
+  },
+  {
+    "countryIso2": "EE",
+    "countryIso3": "EST",
+    "countryNameTr": "Estonya",
+    "hasElectionIn2027": true,
+    "electionType": "Parlamento Seçimi (Riigikogu)",
+    "dateOrWindow": "Mart 2027 (Anayasal Pencere)",
+    "status": "Anayasal Takvim",
+    "sourceNote": "4 yıllık yasama dönemi (Mart 2023 sonrası)."
+  },
+  {
+    "countryIso2": "IT",
+    "countryIso3": "ITA",
+    "countryNameTr": "İtalya",
+    "hasElectionIn2027": true,
+    "electionType": "Genel Parlamento Seçimi",
+    "dateOrWindow": "Sonbahar 2027 (En geç Aralık 2027)",
+    "status": "Anayasal Takvim",
+    "sourceNote": "Eylül 2022 genel seçimi sonrası 5 yıllık azami yasama dönemi."
+  },
+  {
+    "countryIso2": "KR",
+    "countryIso3": "KOR",
+    "countryNameTr": "Güney Kore",
+    "hasElectionIn2027": false,
+    "electionType": "2027 Olağan Ulusal Seçim Takvimi Belirsiz",
+    "dateOrWindow": "Doğrulanmış 2027 ulusal takvimi yok",
+    "status": "Belirsiz / Doğrulanmadı",
+    "sourceNote": "Olağanüstü seçim takvimleri resmi seçim komisyonu (NEC) ilanına tabidir."
+  },
+  {
+    "countryIso2": "TR",
+    "countryIso3": "TUR",
+    "countryNameTr": "Türkiye",
+    "hasElectionIn2027": false,
+    "electionType": "2027 Olağan Ulusal Seçim Yok (Sonraki Olağan: 2028)",
+    "dateOrWindow": "Olağan takvim: Mayıs 2028 (erken seçim kararı olmadıkça)",
+    "status": "Anayasal Takvim",
+    "sourceNote": "Mayıs 2023 genel/cumhurbaşkanlığı seçimi sonrası 5 yıllık anayasal dönem (YSK)."
+  },
+  {
+    "countryIso2": "US",
+    "countryIso3": "USA",
+    "countryNameTr": "ABD",
+    "hasElectionIn2027": true,
+    "electionType": "Eyalet Valilikleri ve Yerel Seçimler (Off-Year)",
+    "dateOrWindow": "Kasım 2027 (KY, LA, MS valilikleri ve yerel seçimler)",
+    "status": "Planlandı",
+    "sourceNote": "ABD eyalet seçim takvimleri; federal başkanlık seçimi 2028'dedir."
+  },
+  {
+    "countryIso2": "DE",
+    "countryIso3": "DEU",
+    "countryNameTr": "Almanya",
+    "hasElectionIn2027": true,
+    "electionType": "Federal Cumhurbaşkanlığı (Bundesversammlung) & Eyalet Seçimleri",
+    "dateOrWindow": "2027 (Bremen eyalet seçimi ve Federal Cumhurbaşkanlığı)",
+    "status": "Anayasal Takvim",
+    "sourceNote": "5 yıllık Federal Cumhurbaşkanlığı dönemi (2022 sonrası) ve 4 yıllık Bremen eyalet meclisi."
+  },
+  {
+    "countryIso2": "GB",
+    "countryIso3": "GBR",
+    "countryNameTr": "Birleşik Krallık",
+    "hasElectionIn2027": true,
+    "electionType": "Yerel Konsey Seçimleri (İngiltere)",
+    "dateOrWindow": "Mayıs 2027 (Yerel); Genel seçim en geç 2029",
+    "status": "Planlandı",
+    "sourceNote": "Birleşik Krallık Seçim Komisyonu yerel seçim döngüsü."
+  },
+  {
+    "countryIso2": "JP",
+    "countryIso3": "JPN",
+    "countryNameTr": "Japonya",
+    "hasElectionIn2027": true,
+    "electionType": "Birleşik Yerel Seçimler",
+    "dateOrWindow": "Nisan 2027 (4 yıllık birleşik yerel seçim)",
+    "status": "Anayasal Takvim",
+    "sourceNote": "Nisan 2023 birleşik yerel seçimleri sonrası 4 yıllık döngü."
+  },
+  {
+    "countryIso2": "BR",
+    "countryIso3": "BRA",
+    "countryNameTr": "Brezilya",
+    "hasElectionIn2027": false,
+    "electionType": "2027 Planlı Ulusal Seçim Yok",
+    "dateOrWindow": "Genel seçimler 2026 / Yerel seçimler 2028",
+    "status": "Anayasal Takvim",
+    "sourceNote": "TSE Brezilya 2 yıllık ulusal/yerel seçim döngüsü."
+  },
+  {
+    "countryIso2": "IN",
+    "countryIso3": "IND",
+    "countryNameTr": "Hindistan",
+    "hasElectionIn2027": true,
+    "electionType": "Eyalet Meclisi Seçimleri (Uttar Pradesh, Punjab vb.) & Cumhurbaşkanlığı",
+    "dateOrWindow": "Şubat – Temmuz 2027 (Anayasal Pencere)",
+    "status": "Anayasal Takvim",
+    "sourceNote": "Hindistan Seçim Komisyonu (ECI) 5 yıllık eyalet ve cumhurbaşkanlığı dönemi (2022 sonrası)."
+  },
+  {
+    "countryIso2": "MX",
+    "countryIso3": "MEX",
+    "countryNameTr": "Meksika",
+    "hasElectionIn2027": true,
+    "electionType": "Ara Dönem Temsilciler Meclisi ve Eyalet Seçimleri",
+    "dateOrWindow": "Haziran 2027 (Anayasal Takvim: Haziran'ın ilk Pazarı)",
+    "status": "Anayasal Takvim",
+    "sourceNote": "INE Meksika 3 yıllık federal ara dönem yasama seçimi (2024 sonrası)."
+  },
+  {
+    "countryIso2": "AU",
+    "countryIso3": "AUS",
+    "countryNameTr": "Avustralya",
+    "hasElectionIn2027": true,
+    "electionType": "Yeni Güney Galler (NSW) Eyalet Seçimi",
+    "dateOrWindow": "Mart 2027 (Sabit 4 yıllık eyalet takvimi)",
+    "status": "Planlandı",
+    "sourceNote": "NSW Seçim Komisyonu 4 yıllık sabit dönem (Mart 2023 sonrası)."
+  },
+  {
+    "countryIso2": "CA",
+    "countryIso3": "CAN",
+    "countryNameTr": "Kanada",
+    "hasElectionIn2027": true,
+    "electionType": "Eyalet Seçimleri (Alberta vb.)",
+    "dateOrWindow": "2027 (Eyalet takvimlerine göre)",
+    "status": "Anayasal Takvim",
+    "sourceNote": "Eyalet seçim yasaları; kesin tarihler ilgili eyalet meclisi tarafından onaylanır."
+  },
+  {
+    "countryIso2": "ID",
+    "countryIso3": "IDN",
+    "countryNameTr": "Endonezya",
+    "hasElectionIn2027": false,
+    "electionType": "2027 Planlı Ulusal Seçim Yok (Sonraki: 2029)",
+    "dateOrWindow": "Olağan 5 yıllık takvim: 2029",
+    "status": "Anayasal Takvim",
+    "sourceNote": "KPU Endonezya 5 yıllık genel seçim döngüsü (2024 sonrası)."
+  },
+  {
+    "countryIso2": "ZA",
+    "countryIso3": "ZAF",
+    "countryNameTr": "Güney Afrika",
+    "hasElectionIn2027": false,
+    "electionType": "2027 Planlı Ulusal Seçim Yok (Sonraki: 2029)",
+    "dateOrWindow": "Olağan 5 yıllık ulusal takvim: 2029",
+    "status": "Anayasal Takvim",
+    "sourceNote": "IEC Güney Afrika 5 yıllık ulusal seçim döngüsü (2024 sonrası)."
+  },
+  {
+    "countryIso2": "EG",
+    "countryIso3": "EGY",
+    "countryNameTr": "Mısır",
+    "hasElectionIn2027": false,
+    "electionType": "2027 Planlı Ulusal Seçim Yok",
+    "dateOrWindow": "Doğrulanmış 2027 ulusal takvimi yok",
+    "status": "Belirsiz / Doğrulanmadı",
+    "sourceNote": "Ulusal Seçim Kurumu (NEA) 2027 için ilan edilmiş takvim bulunmuyor."
+  },
+  {
+    "countryIso2": "RU",
+    "countryIso3": "RUS",
+    "countryNameTr": "Rusya",
+    "hasElectionIn2027": true,
+    "electionType": "Bölgesel Valilik ve Yerel Meclis Seçimleri",
+    "dateOrWindow": "Eylül 2027 (Tek Oy Günü)",
+    "status": "Anayasal Takvim",
+    "sourceNote": "Yıllık bölgesel seçim günü; federal başkanlık seçimi 2030'dadır."
+  },
+  {
+    "countryIso2": "UA",
+    "countryIso3": "UKR",
+    "countryNameTr": "Ukrayna",
+    "hasElectionIn2027": false,
+    "electionType": "Sıkıyönetim Nedeniyle Askıda",
+    "dateOrWindow": "Tarih belirlenmedi (anayasal sıkıyönetim hükmü)",
+    "status": "Belirsiz / Doğrulanmadı",
+    "sourceNote": "Ukrayna yasaları uyarınca sıkıyönetim sürdükçe ulusal seçim takvimi kesinleştirilemez."
+  },
+  {
+    "countryIso2": "CN",
+    "countryIso3": "CHN",
+    "countryNameTr": "Çin",
+    "hasElectionIn2027": true,
+    "electionType": "21. ÇKP Ulusal Kongresi (Siyasi Takvim)",
+    "dateOrWindow": "Sonbahar 2027 (5 yıllık kongre döngüsü)",
+    "status": "Anayasal Takvim",
+    "sourceNote": "Doğrudan halk oylaması değil; 5 yıllık siyasi kongre takvimi (2022 sonrası)."
+  }
+]

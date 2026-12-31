@@ -1,0 +1,20 @@
+# Dependencies
+node_modules/
+globe-3d/node_modules/
+
+# Build & Cache outputs
+dist/
+.next/
+globe-3d/.next/
+.gev-cache/
+*.tsbuildinfo
+
+# Environment & Secrets
+.env
+.env.local
+.env.*.local
+globe-3d/.env
+globe-3d/.env.local
+globe-3d/.env.*.local
+!.env.example
+!globe-3d/.env.example

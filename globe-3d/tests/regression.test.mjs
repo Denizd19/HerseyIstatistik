@@ -1,0 +1,289 @@
+import './alias-loader.mjs';
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { readFiniteNumberParam } from '../src/lib/urlParams.ts';
+import { ADSB_PROVIDER_SPECS } from '../src/lib/adsbProviders.ts';
+import { cacheGet, cacheSet, publishChannel, subscribeChannel } from '../src/lib/redisPubSub.ts';
+import { getAirportLiveDepartures, MAJOR_AIRPORTS } from '../src/data/airports.ts';
+import { FLIGHT_ICON_MAPPING, getAltitudeColor } from '../src/lib/webglCapabilities.ts';
+import {
+  latLngToUnitCoords,
+  isPointVisibleFromCamera,
+  splitCoordinatesAtAntimeridian,
+} from '../src/lib/geoMath.ts';
+import { escapeHtml } from '../src/lib/html.ts';
+import {
+  parseGdeltDate,
+  classifyNewsCategory,
+  classifyNewsTone,
+} from '../src/lib/newsUtils.ts';
+import { deterministicDemographyEngine } from '../src/services/demographyCounterService.ts';
+import { useGlobeStore } from '../src/store/useGlobeStore.ts';
+import {
+  getCountryMetricPoint,
+  getCountryMetricValue,
+  getCountryMetricLabel,
+} from '../src/layers/populationLayer.ts';
+import {
+  canonicalizeNewsUrl,
+  deduplicateCountryNews,
+} from '../src/lib/newsDedupe.ts';
+import {
+  ELECTIONS_2027,
+  getActive2027Elections,
+  getElection2027ForCountry,
+} from '../src/services/electionsService.ts';
+import connectivityRef from '../src/data/connectivity-4g-5g.json';
+import sources2026 from '../src/data/sources-2026.json';
+import { getConnectivityLabel } from '../src/layers/connectivityLayer.ts';
+import { findNearbyFlights, haversineDistanceNm } from '../src/lib/flightProximity.ts';
+
+test('URL sayısal parametreleri: eksik/boş parametre 0 olmaz, 0 değeri korunur', () => {
+  assert.equal(readFiniteNumberParam(new URLSearchParams('mode=2d'), 'lat'), null);
+  assert.equal(readFiniteNumberParam(new URLSearchParams('lat='), 'lat'), null);
+  assert.equal(readFiniteNumberParam(new URLSearchParams('lat=abc'), 'lat'), null);
+  assert.equal(readFiniteNumberParam(new URLSearchParams('lat=0'), 'lat'), 0);
+});
+
+test('URL hydrate: yalnızca mode parametresi geldiğinde kamera (0,0,0.25) konumuna atlamaz', () => {
+  const initialCam = { lat: 36, lng: 32, altitude: 2.15 };
+  useGlobeStore.setState({ camera: { ...initialCam }, flyTarget: null, selectedYear: 2026 });
+
+  useGlobeStore.getState().hydrateFromUrlParams(new URLSearchParams('mode=2d&year=2000'));
+  const st = useGlobeStore.getState();
+  assert.equal(st.projectionMode, '2d');
+  assert.equal(st.selectedYear, 2000);
+  assert.deepEqual(st.camera, initialCam);
+
+  // Kısmi kamera parametresi de diğer eksenleri sıfırlamamalı
+  useGlobeStore.setState({ camera: { ...initialCam }, flyTarget: null });
+  useGlobeStore.getState().hydrateFromUrlParams(new URLSearchParams('lat=41&lng=29'));
+  assert.deepEqual(useGlobeStore.getState().camera, { lat: 41, lng: 29, altitude: 2.15 });
+  assert.deepEqual(useGlobeStore.getState().flyTarget, { lat: 41, lng: 29, altitude: 2.15 });
+});
+
+test('Güneş terminatörü vektörü three-globe meridyen ekseniyle (+Z) hizalıdır', () => {
+  const pm = latLngToUnitCoords(0, 0);
+  assert.ok(Math.abs(pm.x) < 1e-9 && Math.abs(pm.y) < 1e-9 && Math.abs(pm.z - 1) < 1e-9);
+
+  const east90 = latLngToUnitCoords(0, 90);
+  assert.ok(Math.abs(east90.x - 1) < 1e-9 && Math.abs(east90.z) < 1e-9);
+
+  const north = latLngToUnitCoords(90, 0);
+  assert.ok(Math.abs(north.y - 1) < 1e-9);
+});
+
+test('Küre ufkunun arkasındaki nokta kameradan görülemez', () => {
+  const camAtZ = { x: 0, y: 0, z: 3 };
+  assert.equal(isPointVisibleFromCamera(0, 0, 1.03, camAtZ), true);
+  assert.equal(isPointVisibleFromCamera(0, 180, 1.03, camAtZ), false);
+});
+
+test('Denizaltı kablo koordinatları antimeridyende bölünür', () => {
+  const segments = splitCoordinatesAtAntimeridian([
+    [10, 170],
+    [11, 179],
+    [12, -178],
+    [13, -165],
+  ]);
+  assert.equal(segments.length, 2);
+  assert.deepEqual(segments[0], [[10, 170], [11, 179]]);
+  assert.deepEqual(segments[1], [[12, -178], [13, -165]]);
+
+  assert.deepEqual(splitCoordinatesAtAntimeridian([[10, 20], [11, 25]]), [[[10, 20], [11, 25]]]);
+});
+
+test('escapeHtml dış API metinlerindeki HTML etiketlerini etkisizleştirir', () => {
+  assert.equal(escapeHtml('<img src=x onerror="alert(1)">'), '&lt;img src=x onerror=&quot;alert(1)&quot;&gt;');
+});
+
+test('GDELT tarihi ve anahtar sözcük sınıflandırması gerçek alanlardan türetilir', () => {
+  assert.equal(parseGdeltDate('20261227T143000Z'), '2026-12-27T14:30:00.000Z');
+  assert.equal(classifyNewsCategory('Oil pipeline energy summit'), 'enerji');
+  assert.equal(classifyNewsCategory('Military ceasefire and defense talks'), 'guvenlik');
+  assert.equal(classifyNewsTone('Ceasefire agreement reached'), 'pozitif');
+  assert.equal(classifyNewsTone('Missile attack escalates conflict'), 'gerilim');
+});
+
+test('İnternet kullanıcısı sayacı ülke nüfus referans yılına bağlı sıçramaz', () => {
+  const nowMs = Date.UTC(2026, 11, 28, 12, 0, 0);
+  const a = deterministicDemographyEngine.computeSnapshot(
+    { population: 1e9, popYear: 2024, birthRate: 15, deathRate: 8 },
+    nowMs
+  );
+  const b = deterministicDemographyEngine.computeSnapshot(
+    { population: 1e9, popYear: 2025, birthRate: 15, deathRate: 8 },
+    nowMs
+  );
+  assert.equal(a.internetUsersNow, b.internetUsersNow);
+});
+
+test('Tarihsel metrikler sahte çarpan yerine gerçek yıllık seriyi ve doğru veri yılını döndürür', () => {
+  const country = {
+    iso3: 'TST',
+    isoNumeric: '999',
+    nameTr: 'Test',
+    region: 'Test',
+    population: 2_000_000,
+    popYear: 2024,
+    birthRate: 10,
+    deathRate: 8,
+    lifeExp: 70,
+    whoLifeExp: null,
+    gdpUsd: 50e9,
+    inflationPct: 5,
+    carbonIntensity: 100,
+    renewablePct: 40,
+    lat: 10,
+    lng: 20,
+    yearly: [
+      { year: 1990, population: 1_000_000, gdpUsd: 10e9 },
+      { year: 2024, population: 2_000_000 },
+    ],
+  };
+
+  assert.deepEqual(getCountryMetricPoint(country, 'population', 1990), { value: 1_000_000, year: 1990 });
+  const latestFor2026 = getCountryMetricPoint(country, 'population', 2026);
+  assert.deepEqual(latestFor2026, { value: 2_000_000, year: 2024 });
+  assert.equal(getCountryMetricLabel(country, 'population', 2026), 'Nüfus (2024): 2.0 Milyon');
+
+  // 1990 için enflasyon verisi yok -> null (0 değil)
+  assert.equal(getCountryMetricValue(country, 'inflation', 1990), null);
+});
+
+test('Ülke haberleri URL kanonikleştirme ve countryIso2+URL bazlı tekilleştirme yapar', () => {
+  assert.equal(
+    canonicalizeNewsUrl('https://www.example.com/news/123/?utm_source=x&fbclid=y'),
+    'example.com/news/123'
+  );
+  const sample = [
+    {
+      id: '1',
+      title: 'Ankara Enerji Zirvesi Başladı',
+      summary: 'Özet',
+      source: 'example.com',
+      url: 'https://www.example.com/news/123?utm_source=rss',
+      region: 'Avrupa',
+      countryName: 'Türkiye',
+      countryIso2: 'TR',
+      lat: 39.9,
+      lng: 32.8,
+      publishedAt: '2026-12-30T10:00:00.000Z',
+      category: 'enerji',
+      tone: 'notr',
+    },
+    {
+      id: '2',
+      title: 'Ankara Enerji Zirvesi Başladı (Kopya)',
+      summary: 'Özet',
+      source: 'example.com',
+      url: 'https://example.com/news/123/',
+      region: 'Avrupa',
+      countryName: 'Türkiye',
+      countryIso2: 'TR',
+      lat: 39.9,
+      lng: 32.8,
+      publishedAt: '2026-12-30T10:05:00.000Z',
+      category: 'enerji',
+      tone: 'notr',
+    },
+  ];
+  const deduped = deduplicateCountryNews(sample, 'TR');
+  assert.equal(deduped.length, 1);
+  assert.equal(deduped[0].canonicalId, 'example.com/news/123');
+});
+
+test('2027 seçim takvimi zorunlu alanları içerir ve ülke ISO kodlarıyla eşleşir', () => {
+  assert.ok(ELECTIONS_2027.length >= 20);
+  assert.ok(getActive2027Elections().length >= 10);
+  const fr = getElection2027ForCountry('FRA');
+  assert.ok(fr);
+  assert.equal(fr.countryIso2, 'FR');
+  assert.equal(fr.hasElectionIn2027, true);
+  assert.ok(fr.sourceNote.length > 10);
+  const tr = getElection2027ForCountry('TUR');
+  assert.ok(tr);
+  assert.equal(tr.hasElectionIn2027, false);
+});
+
+test('4.5G/5G bağlantı referans veri seti şeması ve eksik ülke etiketi doğrudur', () => {
+  assert.ok(Array.isArray(connectivityRef) && connectivityRef.length >= 20);
+  const tr = connectivityRef.find((c) => c.iso3 === 'TUR');
+  assert.ok(tr);
+  assert.ok(tr.downloadMbps > 0 && tr.latencyMs > 0);
+  assert.match(getConnectivityLabel(undefined), /veri.*yok/i);
+});
+
+test('Yakındaki uçaklar Haversine mesafesi (nm) ve yarıçap filtresini doğru hesaplar', () => {
+  const istToAnk = haversineDistanceNm(41.01, 28.97, 39.93, 32.86);
+  assert.ok(istToAnk > 170 && istToAnk < 210);
+  const sampleFlights = [
+    { id: 'a', callsign: 'THY101', origin: 'IST', destination: 'ESB', originLat: 41, originLng: 29, destLat: 40, destLng: 33, lat: 41.05, lng: 29.0, altitudeM: 9000, velocityMs: 240, headingDeg: 90, country: 'TR', simulated: false },
+    { id: 'b', callsign: 'FDX50', origin: 'FRA', destination: 'MEM', originLat: 50, originLng: 8, destLat: 35, destLng: -90, lat: 50.0, lng: 8.5, altitudeM: 11000, velocityMs: 250, headingDeg: 270, country: 'DE', simulated: false },
+  ];
+  const near = findNearbyFlights(sampleFlights, 41.01, 28.97, 50, 'all');
+  assert.equal(near.length, 1);
+  assert.equal(near[0].flight.callsign, 'THY101');
+});
+
+test('2026 kaynak kataloğu NASA Terra bitiş uyarısını ve EIA revizyon notunu içerir', () => {
+  const gibs = sources2026.find((s) => s.id === 'nasa-gibs');
+  assert.ok(gibs && gibs.warning && /1 Aralık 2026/i.test(gibs.warning));
+  const eia = sources2026.find((s) => s.id === 'eia-reserves');
+  assert.ok(eia && /Temmuz 2026/i.test(eia.revisionDate));
+});
+
+test('ADS-B sağlayıcı matrisi 6 sağlayıcıyı (AvioADSB, adsb.lol, adsb.fi, airplanes.live, OpenSky, ADS-B Exchange) içerir', () => {
+  const ids = ADSB_PROVIDER_SPECS.map((p) => p.id);
+  for (const required of ['opensky', 'adsb_lol', 'adsb_fi', 'airplanes_live', 'avio_adsb', 'adsbx']) {
+    assert.ok(ids.includes(required), `Eksik ADS-B sağlayıcı: ${required}`);
+  }
+});
+
+test('Redis/in-memory cache ve pub/sub kanalı telemetri yayını yapar', async () => {
+  await cacheSet('test:radar:key', { ok: true }, 5000);
+  const hit = await cacheGet('test:radar:key');
+  assert.ok(hit && hit.data.ok === true);
+
+  let received = null;
+  const unsub = subscribeChannel('test:radar:ch', (msg) => {
+    received = msg;
+  });
+  publishChannel('test:radar:ch', { count: 42 });
+  unsub();
+  assert.deepEqual(received, { count: 42 });
+});
+
+test('Havalimanı canlı kalkış eşleştirme ve sprite atlas / irtifa renkleri çalışır', () => {
+  const ist = MAJOR_AIRPORTS.find((a) => a.iata === 'IST');
+  assert.ok(ist);
+  const deps = getAirportLiveDepartures(
+    ist,
+    [
+      {
+        id: 'f1',
+        icao24: '4b1801',
+        callsign: 'THY1',
+        origin: 'IST',
+        destination: 'JFK',
+        originLat: ist.lat,
+        originLng: ist.lng,
+        destLat: 40.64,
+        destLng: -73.78,
+        lat: ist.lat + 0.08,
+        lng: ist.lng + 0.05,
+        altitudeM: 3200,
+        velocityMs: 180,
+        headingDeg: 310,
+        country: 'Türkiye',
+        simulated: false,
+      },
+    ],
+    120
+  );
+  assert.equal(deps.length, 1);
+  assert.equal(deps[0].statusTr, 'Tırmanışta');
+  assert.equal(FLIGHT_ICON_MAPPING.commercial.width, 64);
+  assert.notEqual(getAltitudeColor(1500), getAltitudeColor(12000));
+});
