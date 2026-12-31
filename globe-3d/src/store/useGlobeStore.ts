@@ -1,0 +1,236 @@
+import { create } from 'zustand';
+import { readFiniteNumberParam } from '@/lib/urlParams';
+import type {
+  AirQualityRenderMode,
+  CameraState,
+  EarthquakeFeed,
+  GlobeLightingMode,
+  LayerId,
+  LayerSourceMode,
+  LiveWebcamItem,
+  PopulationMetric,
+  PopulationRenderMode,
+  ProjectionMode,
+  SelectedEntity,
+} from '@/services/types';
+
+export type TrackedSourceKey =
+  | 'earthquakes'
+  | 'eonet'
+  | 'forestWatch'
+  | 'airQuality'
+  | 'electricity'
+  | 'aurora'
+  | 'population'
+  | 'flights'
+  | 'maritime'
+  | 'iss'
+  | 'submarineCables'
+  | 'cyberThreats'
+  | 'news';
+
+export interface GlobeStoreState {
+  layers: Record<LayerId, boolean>;
+  projectionMode: ProjectionMode;
+  populationMetric: PopulationMetric;
+  populationMode: PopulationRenderMode;
+  airQualityMode: AirQualityRenderMode;
+  earthquakeFeed: EarthquakeFeed;
+  minMagnitude: number;
+  lightingMode: GlobeLightingMode;
+  showClouds: boolean;
+  showGraticules: boolean;
+  enableTiledMap: boolean;
+  autoRotate: boolean;
+  layerDensity: number;
+  selectedYear: number;
+  isPlayingTimeline: boolean;
+  camera: CameraState;
+  flyTarget: CameraState | null;
+  selectedEntity: SelectedEntity | null;
+  activeWebcam: LiveWebcamItem | null;
+  sourceStatus: Record<TrackedSourceKey, LayerSourceMode>;
+  toggleLayer: (id: LayerId) => void;
+  setProjectionMode: (mode: ProjectionMode) => void;
+  toggleProjectionMode: () => void;
+  setPopulationMetric: (metric: PopulationMetric) => void;
+  setPopulationMode: (mode: PopulationRenderMode) => void;
+  setAirQualityMode: (mode: AirQualityRenderMode) => void;
+  setEarthquakeFeed: (feed: EarthquakeFeed) => void;
+  setMinMagnitude: (mag: number) => void;
+  setLightingMode: (mode: GlobeLightingMode) => void;
+  toggleClouds: () => void;
+  toggleGraticules: () => void;
+  toggleAutoRotate: () => void;
+  stopAutoRotateOnInteract: () => void;
+  setLayerDensity: (density: number) => void;
+  setSelectedYear: (year: number) => void;
+  togglePlayTimeline: () => void;
+  setCamera: (cam: CameraState) => void;
+  flyTo: (cam: CameraState) => void;
+  clearFlyTarget: () => void;
+  resetCamera: () => void;
+  selectEntity: (entity: SelectedEntity | null) => void;
+  openWebcam: (cam: LiveWebcamItem) => void;
+  closeWebcam: () => void;
+  setSourceStatus: (key: TrackedSourceKey, mode: LayerSourceMode) => void;
+  hydrateFromUrlParams: (params: URLSearchParams) => void;
+}
+
+export const ALL_LAYER_IDS: LayerId[] = [
+  'earthquakes',
+  'eonet',
+  'forestWatch',
+  'airQuality',
+  'electricity',
+  'aurora',
+  'population',
+  'demography',
+  'flights',
+  'maritime',
+  'iss',
+  'submarineCables',
+  'cyberThreats',
+  'news',
+  'webcams',
+];
+
+export const DEFAULT_CAMERA: CameraState = { lat: 36, lng: 32, altitude: 2.15 };
+
+export const useGlobeStore = create<GlobeStoreState>((set) => ({
+  layers: {
+    earthquakes: true,
+    eonet: true,
+    forestWatch: false,
+    airQuality: false,
+    electricity: false,
+    aurora: false,
+    population: true,
+    demography: true,
+    flights: true,
+    maritime: false,
+    iss: true,
+    submarineCables: true,
+    cyberThreats: false,
+    news: true,
+    webcams: true,
+  },
+  projectionMode: '3d',
+  populationMetric: 'population',
+  populationMode: 'polygons',
+  airQualityMode: 'hexbin',
+  earthquakeFeed: 'all_day',
+  minMagnitude: 2.5,
+  lightingMode: 'solar',
+  showClouds: true,
+  showGraticules: true,
+  enableTiledMap: true,
+  autoRotate: true,
+  layerDensity: 0.8,
+  selectedYear: 2026,
+  isPlayingTimeline: false,
+  camera: DEFAULT_CAMERA,
+  flyTarget: null,
+  selectedEntity: null,
+  activeWebcam: null,
+  sourceStatus: {
+    earthquakes: 'cache',
+    eonet: 'cache',
+    forestWatch: 'fallback',
+    airQuality: 'cache',
+    electricity: 'fallback',
+    aurora: 'cache',
+    population: 'cache',
+    flights: 'fallback',
+    maritime: 'fallback',
+    iss: 'cache',
+    submarineCables: 'fallback',
+    cyberThreats: 'fallback',
+    news: 'fallback',
+  },
+
+  toggleLayer: (id) =>
+    set((state) => ({
+      layers: { ...state.layers, [id]: !state.layers[id] },
+    })),
+
+  setProjectionMode: (mode) => set({ projectionMode: mode }),
+  toggleProjectionMode: () =>
+    set((state) => ({
+      projectionMode: state.projectionMode === '3d' ? '2d' : '3d',
+      autoRotate: state.projectionMode === '3d' ? false : state.autoRotate,
+    })),
+
+  setPopulationMetric: (metric) => set({ populationMetric: metric }),
+  setPopulationMode: (mode) => set({ populationMode: mode }),
+  setAirQualityMode: (mode) => set({ airQualityMode: mode }),
+  setEarthquakeFeed: (feed) => set({ earthquakeFeed: feed }),
+  setMinMagnitude: (mag) => set({ minMagnitude: mag }),
+  setLightingMode: (mode) => set({ lightingMode: mode }),
+  toggleClouds: () => set((state) => ({ showClouds: !state.showClouds })),
+  toggleGraticules: () => set((state) => ({ showGraticules: !state.showGraticules })),
+  toggleAutoRotate: () => set((state) => ({ autoRotate: !state.autoRotate })),
+  stopAutoRotateOnInteract: () =>
+    set((state) => (state.autoRotate ? { autoRotate: false } : state)),
+  setLayerDensity: (density) => set({ layerDensity: density }),
+  setSelectedYear: (year) =>
+    set({ selectedYear: Math.max(1990, Math.min(2026, Math.round(year))) }),
+  togglePlayTimeline: () =>
+    set((state) => ({ isPlayingTimeline: !state.isPlayingTimeline })),
+  setCamera: (cam) => set({ camera: cam }),
+  flyTo: (cam) => set({ flyTarget: cam, autoRotate: false }),
+  clearFlyTarget: () => set({ flyTarget: null }),
+  resetCamera: () => set({ flyTarget: DEFAULT_CAMERA }),
+  selectEntity: (entity) =>
+    set((state) => ({
+      selectedEntity: entity,
+      autoRotate: entity ? false : state.autoRotate,
+    })),
+  openWebcam: (cam) =>
+    set({
+      activeWebcam: cam,
+      selectedEntity: { type: 'webcam', data: cam },
+      autoRotate: false,
+    }),
+  closeWebcam: () => set({ activeWebcam: null }),
+
+  setSourceStatus: (key, mode) =>
+    set((state) => ({
+      sourceStatus: { ...state.sourceStatus, [key]: mode },
+    })),
+
+  hydrateFromUrlParams: (params) =>
+    set((state) => {
+      const lat = readFiniteNumberParam(params, 'lat');
+      const lng = readFiniteNumberParam(params, 'lng');
+      const altitude = readFiniteNumberParam(params, 'altitude');
+      const year = readFiniteNumberParam(params, 'year');
+      const mode = params.get('mode');
+      const rawLayers = params.get('layers');
+
+      const nextCamera: CameraState = {
+        lat: lat != null ? Math.max(-85, Math.min(85, lat)) : state.camera.lat,
+        lng: lng != null ? Math.max(-180, Math.min(180, lng)) : state.camera.lng,
+        altitude: altitude != null ? Math.max(0.25, Math.min(4.5, altitude)) : state.camera.altitude,
+      };
+
+      const nextLayers = { ...state.layers };
+      if (rawLayers !== null) {
+        const activeSet = new Set(rawLayers.split(',').filter(Boolean));
+        ALL_LAYER_IDS.forEach((id) => {
+          nextLayers[id] = activeSet.has(id);
+        });
+      }
+
+      const hasCamParams =
+        params.has('lat') || params.has('lng') || params.has('altitude');
+
+      return {
+        camera: nextCamera,
+        flyTarget: hasCamParams ? nextCamera : state.flyTarget,
+        projectionMode: mode === '2d' ? '2d' : mode === '3d' ? '3d' : state.projectionMode,
+        selectedYear: year != null && year >= 1990 && year <= 2026 ? Math.round(year) : state.selectedYear,
+        layers: nextLayers,
+      };
+    }),
+}));

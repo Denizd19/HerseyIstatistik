@@ -1,0 +1,201 @@
+import type { CategoryPillDefinition, MetricDefinition } from '../types/statistics';
+
+export const CATEGORY_PILLS: CategoryPillDefinition[] = [
+  {
+    id: 'tumu',
+    labelTr: 'Tümü',
+    shortDescTr: 'Tüm küresel göstergeler',
+    accent: 'cyan',
+    primaryMetricId: 'gdp',
+  },
+  {
+    id: 'nufus',
+    labelTr: 'Nüfus',
+    shortDescTr: 'Demografi ve kentleşme',
+    accent: 'cyan',
+    primaryMetricId: 'population',
+  },
+  {
+    id: 'ekonomi',
+    labelTr: 'Ekonomi',
+    shortDescTr: 'GSYİH ve refah göstergeleri',
+    accent: 'emerald',
+    primaryMetricId: 'gdp',
+  },
+  {
+    id: 'enerji',
+    labelTr: 'Enerji',
+    shortDescTr: 'Tüketim ve temiz enerji dönüşümü',
+    accent: 'amber',
+    primaryMetricId: 'energyConsumption',
+  },
+  {
+    id: 'teknoloji',
+    labelTr: 'Teknoloji',
+    shortDescTr: 'Dijital erişim ve Ar-Ge yoğunluğu',
+    accent: 'cyan',
+    primaryMetricId: 'internetPenetration',
+  },
+  {
+    id: 'doga',
+    labelTr: 'Doğa',
+    shortDescTr: 'Karbon ayak izi ve ekosistem',
+    accent: 'emerald',
+    primaryMetricId: 'co2Emissions',
+  },
+  {
+    id: 'turkiye',
+    labelTr: 'Türkiye',
+    shortDescTr: 'Türkiye odaklı bölgesel kıyaslama',
+    accent: 'amber',
+    primaryMetricId: 'gdp',
+  },
+];
+
+/**
+ * Her göstergenin World Bank WDI karşılığı:
+ *  population            → SP.POP.TOTL
+ *  urbanizationRate      → SP.URB.TOTL.IN.ZS
+ *  gdp                   → NY.GDP.MKTP.CD
+ *  gdpPerCapita          → NY.GDP.PCAP.CD
+ *  energyConsumption     → EG.USE.PCAP.KG.OE × nüfus (TWh'ye çevrilir)
+ *  renewableShare        → EG.FEC.RNEW.ZS
+ *  internetPenetration   → IT.NET.USER.ZS
+ *  rdShareGdp            → GB.XPD.RSDV.GD.ZS
+ *  co2Emissions          → EN.GHG.CO2.MT.CE.AR5
+ *  forestShare           → AG.LND.FRST.ZS
+ */
+export const METRICS_CATALOG: MetricDefinition[] = [
+  {
+    id: 'population',
+    category: 'nufus',
+    labelTr: 'Toplam Nüfus',
+    shortLabelTr: 'Nüfus',
+    unit: 'Milyon',
+    descriptionTr: 'Yıl ortası toplam ülke nüfusu (milyon kişi). World Bank SP.POP.TOTL.',
+    accent: 'cyan',
+    colorStops: ['#122438', '#0e4f6e', '#0884a6', '#06b6d4', '#67e8f9'],
+    precision: 1,
+    higherIsBetter: true,
+    aggregation: 'sum',
+  },
+  {
+    id: 'urbanizationRate',
+    category: 'nufus',
+    labelTr: 'Kentleşme Oranı',
+    shortLabelTr: 'Kentleşme',
+    unit: '%',
+    descriptionTr: 'Kent merkezlerinde yaşayan nüfusun toplam nüfusa oranı. World Bank SP.URB.TOTL.IN.ZS.',
+    accent: 'cyan',
+    colorStops: ['#142336', '#164663', '#0e7490', '#22d3ee', '#a5f3fc'],
+    precision: 1,
+    higherIsBetter: true,
+    aggregation: 'avg',
+  },
+  {
+    id: 'gdp',
+    category: 'ekonomi',
+    labelTr: 'Gayrisafi Yurt İçi Hasıla (GSYİH)',
+    shortLabelTr: 'GSYİH',
+    unit: 'Milyar $',
+    descriptionTr: 'Cari fiyatlarla yıllık toplam ekonomik büyüklük (Milyar ABD Doları). World Bank NY.GDP.MKTP.CD.',
+    accent: 'emerald',
+    colorStops: ['#102826', '#0d4f43', '#0b7e63', '#10b981', '#6ee7b7'],
+    precision: 0,
+    higherIsBetter: true,
+    aggregation: 'sum',
+  },
+  {
+    id: 'gdpPerCapita',
+    category: 'ekonomi',
+    labelTr: 'Kişi Başı GSYİH',
+    shortLabelTr: 'Kişi Başı Gelir',
+    unit: '$',
+    descriptionTr: 'Fert başına düşen yıllık ortalama ekonomik üretim değeri (ABD Doları). World Bank NY.GDP.PCAP.CD.',
+    accent: 'emerald',
+    colorStops: ['#112928', '#115348', '#0d8a6f', '#34d399', '#a7f3d0'],
+    precision: 0,
+    higherIsBetter: true,
+    aggregation: 'avg',
+  },
+  {
+    id: 'energyConsumption',
+    category: 'enerji',
+    labelTr: 'Birincil Enerji Tüketimi',
+    shortLabelTr: 'Enerji Tüketimi',
+    unit: 'TWh',
+    descriptionTr:
+      'Yıllık birincil enerji kullanımı (Teravat-saat). Kişi başı enerji kullanımı (kg petrol eşdeğeri) × nüfus × 11,63 kWh üzerinden hesaplanır. World Bank EG.USE.PCAP.KG.OE.',
+    accent: 'amber',
+    colorStops: ['#281e12', '#5c3c10', '#965f0c', '#f59e0b', '#fde68a'],
+    precision: 0,
+    higherIsBetter: true,
+    aggregation: 'sum',
+  },
+  {
+    id: 'renewableShare',
+    category: 'enerji',
+    labelTr: 'Yenilenebilir Enerji Payı',
+    shortLabelTr: 'Yenilenebilir Payı',
+    unit: '%',
+    descriptionTr: 'Nihai enerji tüketimi içinde yenilenebilir kaynakların payı. World Bank EG.FEC.RNEW.ZS.',
+    accent: 'emerald',
+    colorStops: ['#102824', '#0f5443', '#0e8768', '#10b981', '#86efac'],
+    precision: 1,
+    higherIsBetter: true,
+    aggregation: 'avg',
+  },
+  {
+    id: 'internetPenetration',
+    category: 'teknoloji',
+    labelTr: 'İnternet Erişim Oranı',
+    shortLabelTr: 'İnternet Erişimi',
+    unit: '%',
+    descriptionTr: 'Son 3 ayda internet kullanan bireylerin toplam nüfusa oranı. World Bank IT.NET.USER.ZS.',
+    accent: 'cyan',
+    colorStops: ['#132338', '#154c70', '#097ea8', '#06b6d4', '#99f6e4'],
+    precision: 1,
+    higherIsBetter: true,
+    aggregation: 'avg',
+  },
+  {
+    id: 'rdShareGdp',
+    category: 'teknoloji',
+    labelTr: 'Ar-Ge Harcaması / GSYİH',
+    shortLabelTr: 'Ar-Ge Yoğunluğu',
+    unit: '%',
+    descriptionTr: 'Araştırma ve geliştirme harcamalarının GSYİH içindeki payı. World Bank GB.XPD.RSDV.GD.ZS.',
+    accent: 'cyan',
+    colorStops: ['#122238', '#17466e', '#1174a6', '#22d3ee', '#bae6fd'],
+    precision: 2,
+    higherIsBetter: true,
+    aggregation: 'avg',
+  },
+  {
+    id: 'co2Emissions',
+    category: 'doga',
+    labelTr: 'Yıllık CO₂ Emisyonu',
+    shortLabelTr: 'CO₂ Salımı',
+    unit: 'Mt',
+    descriptionTr:
+      'Karbondioksit salımı, arazi kullanımı değişimi (LULUCF) hariç, CO₂ eşdeğeri cinsinden (Milyon Ton). World Bank EN.GHG.CO2.MT.CE.AR5.',
+    accent: 'amber',
+    colorStops: ['#271b14', '#5c3416', '#9a5216', '#f59e0b', '#fcd34d'],
+    precision: 0,
+    higherIsBetter: false,
+    aggregation: 'sum',
+  },
+  {
+    id: 'forestShare',
+    category: 'doga',
+    labelTr: 'Orman Alanı Oranı',
+    shortLabelTr: 'Orman Oranı',
+    unit: '%',
+    descriptionTr: 'Ülke yüzölçümü içinde doğal ve dikili orman örtüsünün yüzdesi. World Bank AG.LND.FRST.ZS.',
+    accent: 'emerald',
+    colorStops: ['#102620', '#124e3c', '#127d5c', '#10b981', '#6ee7b7'],
+    precision: 1,
+    higherIsBetter: true,
+    aggregation: 'avg',
+  },
+];

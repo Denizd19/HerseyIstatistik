@@ -1,0 +1,271 @@
+import type {
+  CountryMacroStat,
+  EarthquakeEvent,
+  FlightTrack,
+  GeopoliticalNewsItem,
+} from '@/services/types';
+
+export const FALLBACK_EARTHQUAKES: EarthquakeEvent[] = [
+  {
+    id: 'fb-tr-1',
+    title: 'M 4.6 — Ege Denizi / İzmir Açıkları',
+    place: 'Ege Denizi, İzmir, Türkiye',
+    mag: 4.6,
+    depthKm: 11.4,
+    lat: 38.42,
+    lng: 26.68,
+    time: Date.now() - 1000 * 60 * 35,
+    url: 'https://earthquake.usgs.gov/earthquakes/map/',
+  },
+  {
+    id: 'fb-jp-1',
+    title: 'M 5.4 — Honshu Doğu Kıyısı',
+    place: 'Near East Coast of Honshu, Japan',
+    mag: 5.4,
+    depthKm: 34.0,
+    lat: 37.1,
+    lng: 141.6,
+    time: Date.now() - 1000 * 60 * 95,
+    url: 'https://earthquake.usgs.gov/earthquakes/map/',
+  },
+  {
+    id: 'fb-cl-1',
+    title: 'M 5.8 — Coquimbo, Şili',
+    place: 'Coquimbo Region, Chile',
+    mag: 5.8,
+    depthKm: 42.1,
+    lat: -30.2,
+    lng: -71.5,
+    time: Date.now() - 1000 * 60 * 140,
+    url: 'https://earthquake.usgs.gov/earthquakes/map/',
+  },
+  {
+    id: 'fb-id-1',
+    title: 'M 5.1 — Sumatra Güneyi, Endonezya',
+    place: 'Southern Sumatra, Indonesia',
+    mag: 5.1,
+    depthKm: 28.5,
+    lat: -4.2,
+    lng: 101.8,
+    time: Date.now() - 1000 * 60 * 210,
+    url: 'https://earthquake.usgs.gov/earthquakes/map/',
+  },
+  {
+    id: 'fb-us-1',
+    title: 'M 4.2 — California, ABD',
+    place: 'Southern California, USA',
+    mag: 4.2,
+    depthKm: 9.2,
+    lat: 34.05,
+    lng: -117.4,
+    time: Date.now() - 1000 * 60 * 260,
+    url: 'https://earthquake.usgs.gov/earthquakes/map/',
+  },
+  {
+    id: 'fb-tr-2',
+    title: 'M 3.9 — Malatya / Doğanşehir',
+    place: 'Doğanşehir, Malatya, Türkiye',
+    mag: 3.9,
+    depthKm: 7.8,
+    lat: 38.09,
+    lng: 37.88,
+    time: Date.now() - 1000 * 60 * 320,
+    url: 'https://earthquake.usgs.gov/earthquakes/map/',
+  },
+];
+
+export const FALLBACK_COUNTRIES: CountryMacroStat[] = [
+  { iso3: 'TUR', isoNumeric: '792', nameTr: 'Türkiye', region: 'Avrupa & Orta Asya', population: 85_878_556, popYear: 2025, birthRate: 11.4, deathRate: 6.1, lifeExp: 77.6, whoLifeExp: 78.2, gdpUsd: 1.60e12, inflationPct: 44.2, carbonIntensity: 368, renewablePct: 45, lat: 39.0, lng: 35.2 },
+  { iso3: 'USA', isoNumeric: '840', nameTr: 'ABD', region: 'Kuzey Amerika', population: 340_110_000, popYear: 2025, birthRate: 10.8, deathRate: 9.2, lifeExp: 78.4, whoLifeExp: 78.5, gdpUsd: 29.85e12, inflationPct: 2.9, carbonIntensity: 379, renewablePct: 24, lat: 39.8, lng: -98.5 },
+  { iso3: 'CHN', isoNumeric: '156', nameTr: 'Çin', region: 'Doğu Asya & Pasifik', population: 1_405_800_000, popYear: 2025, birthRate: 6.4, deathRate: 7.8, lifeExp: 78.6, whoLifeExp: 77.4, gdpUsd: 19.41e12, inflationPct: 0.5, carbonIntensity: 536, renewablePct: 34, lat: 35.8, lng: 104.2 },
+  { iso3: 'IND', isoNumeric: '356', nameTr: 'Hindistan', region: 'Güney Asya', population: 1_454_600_000, popYear: 2025, birthRate: 16.1, deathRate: 6.7, lifeExp: 72.0, whoLifeExp: 70.8, gdpUsd: 4.29e12, inflationPct: 4.9, carbonIntensity: 682, renewablePct: 24, lat: 20.6, lng: 78.9 },
+  { iso3: 'DEU', isoNumeric: '276', nameTr: 'Almanya', region: 'Avrupa & Orta Asya', population: 84_800_000, popYear: 2025, birthRate: 8.3, deathRate: 12.1, lifeExp: 81.2, whoLifeExp: 81.7, gdpUsd: 4.71e12, inflationPct: 2.3, carbonIntensity: 334, renewablePct: 55, lat: 51.2, lng: 10.4 },
+  { iso3: 'JPN', isoNumeric: '392', nameTr: 'Japonya', region: 'Doğu Asya & Pasifik', population: 123_300_000, popYear: 2025, birthRate: 6.0, deathRate: 12.7, lifeExp: 84.5, whoLifeExp: 84.3, gdpUsd: 4.24e12, inflationPct: 2.6, carbonIntensity: 458, renewablePct: 25, lat: 36.2, lng: 138.2 },
+  { iso3: 'GBR', isoNumeric: '826', nameTr: 'Birleşik Krallık', region: 'Avrupa & Orta Asya', population: 69_100_000, popYear: 2025, birthRate: 10.0, deathRate: 9.7, lifeExp: 81.4, whoLifeExp: 81.4, gdpUsd: 3.62e12, inflationPct: 2.5, carbonIntensity: 198, renewablePct: 48, lat: 54.0, lng: -2.4 },
+  { iso3: 'FRA', isoNumeric: '250', nameTr: 'Fransa', region: 'Avrupa & Orta Asya', population: 68_600_000, popYear: 2025, birthRate: 9.9, deathRate: 9.4, lifeExp: 83.0, whoLifeExp: 82.5, gdpUsd: 3.24e12, inflationPct: 2.0, carbonIntensity: 56, renewablePct: 26, lat: 46.2, lng: 2.2 },
+  { iso3: 'BRA', isoNumeric: '076', nameTr: 'Brezilya', region: 'Latin Amerika', population: 218_500_000, popYear: 2025, birthRate: 12.3, deathRate: 7.0, lifeExp: 75.8, whoLifeExp: 75.9, gdpUsd: 2.45e12, inflationPct: 4.4, carbonIntensity: 94, renewablePct: 89, lat: -14.2, lng: -51.9 },
+  { iso3: 'RUS', isoNumeric: '643', nameTr: 'Rusya', region: 'Avrupa & Orta Asya', population: 143_500_000, popYear: 2025, birthRate: 8.7, deathRate: 12.3, lifeExp: 73.2, whoLifeExp: 73.2, gdpUsd: 2.11e12, inflationPct: 8.4, carbonIntensity: 356, renewablePct: 19, lat: 61.5, lng: 95.0 },
+  { iso3: 'CAN', isoNumeric: '124', nameTr: 'Kanada', region: 'Kuzey Amerika', population: 41_700_000, popYear: 2025, birthRate: 9.2, deathRate: 8.1, lifeExp: 81.8, whoLifeExp: 82.2, gdpUsd: 2.34e12, inflationPct: 2.4, carbonIntensity: 138, renewablePct: 68, lat: 56.1, lng: -106.3 },
+  { iso3: 'AUS', isoNumeric: '036', nameTr: 'Avustralya', region: 'Doğu Asya & Pasifik', population: 27_500_000, popYear: 2025, birthRate: 11.2, deathRate: 6.7, lifeExp: 83.2, whoLifeExp: 83.0, gdpUsd: 1.86e12, inflationPct: 3.1, carbonIntensity: 494, renewablePct: 38, lat: -25.3, lng: 133.8 },
+  { iso3: 'ITA', isoNumeric: '380', nameTr: 'İtalya', region: 'Avrupa & Orta Asya', population: 58_700_000, popYear: 2025, birthRate: 6.6, deathRate: 11.2, lifeExp: 83.6, whoLifeExp: 83.0, gdpUsd: 2.39e12, inflationPct: 1.2, carbonIntensity: 285, renewablePct: 41, lat: 41.9, lng: 12.6 },
+  { iso3: 'KOR', isoNumeric: '410', nameTr: 'Güney Kore', region: 'Doğu Asya & Pasifik', population: 51_600_000, popYear: 2025, birthRate: 4.5, deathRate: 6.9, lifeExp: 83.9, whoLifeExp: 83.3, gdpUsd: 1.84e12, inflationPct: 2.3, carbonIntensity: 416, renewablePct: 11, lat: 35.9, lng: 127.8 },
+  { iso3: 'ESP', isoNumeric: '724', nameTr: 'İspanya', region: 'Avrupa & Orta Asya', population: 49_000_000, popYear: 2025, birthRate: 6.7, deathRate: 9.1, lifeExp: 83.8, whoLifeExp: 83.2, gdpUsd: 1.72e12, inflationPct: 2.8, carbonIntensity: 162, renewablePct: 56, lat: 40.5, lng: -3.7 },
+  { iso3: 'MEX', isoNumeric: '484', nameTr: 'Meksika', region: 'Latin Amerika', population: 130_200_000, popYear: 2025, birthRate: 14.3, deathRate: 6.6, lifeExp: 75.1, whoLifeExp: 76.0, gdpUsd: 2.01e12, inflationPct: 4.7, carbonIntensity: 432, renewablePct: 24, lat: 23.6, lng: -102.5 },
+  { iso3: 'IDN', isoNumeric: '360', nameTr: 'Endonezya', region: 'Doğu Asya & Pasifik', population: 282_000_000, popYear: 2025, birthRate: 15.8, deathRate: 7.4, lifeExp: 71.1, whoLifeExp: 71.3, gdpUsd: 1.58e12, inflationPct: 2.3, carbonIntensity: 612, renewablePct: 20, lat: -0.8, lng: 113.9 },
+  { iso3: 'NGA', isoNumeric: '566', nameTr: 'Nijerya', region: 'Sahra Altı Afrika', population: 232_700_000, popYear: 2025, birthRate: 33.4, deathRate: 11.4, lifeExp: 54.5, whoLifeExp: 62.6, gdpUsd: 0.37e12, inflationPct: 31.2, carbonIntensity: 420, renewablePct: 22, lat: 9.1, lng: 8.7 },
+  { iso3: 'EGY', isoNumeric: '818', nameTr: 'Mısır', region: 'Orta Doğu & Kuzey Afrika', population: 114_500_000, popYear: 2025, birthRate: 21.1, deathRate: 5.8, lifeExp: 71.6, whoLifeExp: 71.8, gdpUsd: 0.39e12, inflationPct: 27.5, carbonIntensity: 468, renewablePct: 13, lat: 26.8, lng: 30.8 },
+  { iso3: 'ZAF', isoNumeric: '710', nameTr: 'Güney Afrika', region: 'Sahra Altı Afrika', population: 63_200_000, popYear: 2025, birthRate: 19.2, deathRate: 9.6, lifeExp: 65.4, whoLifeExp: 65.3, gdpUsd: 0.40e12, inflationPct: 4.5, carbonIntensity: 708, renewablePct: 14, lat: -30.5, lng: 22.9 },
+  { iso3: 'SAU', isoNumeric: '682', nameTr: 'Suudi Arabistan', region: 'Orta Doğu & Kuzey Afrika', population: 35_300_000, popYear: 2025, birthRate: 16.5, deathRate: 3.1, lifeExp: 78.2, whoLifeExp: 74.3, gdpUsd: 1.16e12, inflationPct: 1.7, carbonIntensity: 594, renewablePct: 3, lat: 23.9, lng: 45.1 },
+  { iso3: 'ARG', isoNumeric: '032', nameTr: 'Arjantin', region: 'Latin Amerika', population: 46_700_000, popYear: 2025, birthRate: 12.1, deathRate: 7.7, lifeExp: 77.2, whoLifeExp: 76.6, gdpUsd: 0.64e12, inflationPct: 118.0, carbonIntensity: 312, renewablePct: 35, lat: -38.4, lng: -63.6 },
+  { iso3: 'PAK', isoNumeric: '586', nameTr: 'Pakistan', region: 'Güney Asya', population: 247_500_000, popYear: 2025, birthRate: 26.4, deathRate: 6.9, lifeExp: 67.6, whoLifeExp: 65.6, gdpUsd: 0.38e12, inflationPct: 12.6, carbonIntensity: 480, renewablePct: 32, lat: 30.4, lng: 69.3 },
+  { iso3: 'NLD', isoNumeric: '528', nameTr: 'Hollanda', region: 'Avrupa & Orta Asya', population: 18_100_000, popYear: 2025, birthRate: 9.4, deathRate: 9.5, lifeExp: 82.1, whoLifeExp: 81.8, gdpUsd: 1.19e12, inflationPct: 3.2, carbonIntensity: 292, renewablePct: 49, lat: 52.1, lng: 5.3 },
+  { iso3: 'POL', isoNumeric: '616', nameTr: 'Polonya', region: 'Avrupa & Orta Asya', population: 37_400_000, popYear: 2025, birthRate: 7.6, deathRate: 10.9, lifeExp: 78.5, whoLifeExp: 78.3, gdpUsd: 0.90e12, inflationPct: 3.8, carbonIntensity: 628, renewablePct: 28, lat: 51.9, lng: 19.1 },
+];
+
+export const FALLBACK_NEWS: GeopoliticalNewsItem[] = [
+  {
+    id: 'news-ist-1',
+    title: 'İstanbul Boğazı ve Enerji Koridoru Görüşmeleri',
+    summary: 'Avrupa ve Orta Asya enerji arz güvenliği kapsamında Doğu Akdeniz–Karadeniz transit hatları masaya yatırıldı.',
+    source: 'Simüle Örnek Veri',
+    url: '',
+    region: 'Doğu Akdeniz',
+    countryName: 'Türkiye',
+    lat: 41.01,
+    lng: 28.98,
+    publishedAt: new Date(Date.now() - 1000 * 60 * 40).toISOString(),
+    simulated: true,
+    category: 'enerji',
+    tone: 'pozitif',
+  },
+  {
+    id: 'news-bru-1',
+    title: 'AB Yeşil Mutabakat ve Sınırda Karbon Düzenlemesi',
+    summary: 'Avrupa Birliği sanayi ithalatında yeni dönem karbon raporlama standartlarını devreye almaya hazırlanıyor.',
+    source: 'Simüle Örnek Veri',
+    url: '',
+    region: 'Avrupa',
+    countryName: 'Belçika',
+    lat: 50.85,
+    lng: 4.35,
+    publishedAt: new Date(Date.now() - 1000 * 60 * 85).toISOString(),
+    simulated: true,
+    category: 'ekonomi',
+    tone: 'notr',
+  },
+  {
+    id: 'news-dc-1',
+    title: 'Küresel Yarı İletken ve Yapay Zekâ Tedarik Zirvesi',
+    summary: 'Washington ve müttefik ülkeler, kritik çip üretim zincirlerinin dayanıklılığı için yeni yatırım çerçevesini açıkladı.',
+    source: 'Simüle Örnek Veri',
+    url: '',
+    region: 'Kuzey Amerika',
+    countryName: 'ABD',
+    lat: 38.90,
+    lng: -77.03,
+    publishedAt: new Date(Date.now() - 1000 * 60 * 130).toISOString(),
+    simulated: true,
+    category: 'diplomasi',
+    tone: 'pozitif',
+  },
+  {
+    id: 'news-tyo-1',
+    title: 'Pasifik Deniz Güvenliği ve Erken Uyarı Ağı',
+    summary: 'Japonya ve bölge ülkeleri tsunami ve deprem erken uyarı sensörlerinin gerçek zamanlı paylaşımını genişletti.',
+    source: 'Simüle Örnek Veri',
+    url: '',
+    region: 'Asya-Pasifik',
+    countryName: 'Japonya',
+    lat: 35.68,
+    lng: 139.69,
+    publishedAt: new Date(Date.now() - 1000 * 60 * 190).toISOString(),
+    simulated: true,
+    category: 'guvenlik',
+    tone: 'gerilim',
+  },
+  {
+    id: 'news-cai-1',
+    title: 'Süveyş Kanalı Küresel Konteyner Trafiği Raporu',
+    summary: 'Kızıldeniz ve Süveyş güzergâhındaki ticaret hacmi ile alternatif rota maliyetleri yeniden dengeleniyor.',
+    source: 'Simüle Örnek Veri',
+    url: '',
+    region: 'Orta Doğu & K. Afrika',
+    countryName: 'Mısır',
+    lat: 30.04,
+    lng: 31.23,
+    publishedAt: new Date(Date.now() - 1000 * 60 * 240).toISOString(),
+    simulated: true,
+    category: 'ekonomi',
+    tone: 'gerilim',
+  },
+  {
+    id: 'news-bsb-1',
+    title: 'Amazon Havzası İklim ve Biyoçeşitlilik İzleme Ağı',
+    summary: 'Uydu tabanlı ormansızlaşma takip sistemleri Güney Amerika iklim iş birliği programına entegre ediliyor.',
+    source: 'Simüle Örnek Veri',
+    url: '',
+    region: 'Güney Amerika',
+    countryName: 'Brezilya',
+    lat: -15.79,
+    lng: -47.88,
+    publishedAt: new Date(Date.now() - 1000 * 60 * 300).toISOString(),
+    simulated: true,
+    category: 'diplomasi',
+    tone: 'pozitif',
+  },
+];
+
+interface SimulatedRoute {
+  callsign: string;
+  origin: string;
+  destination: string;
+  oLat: number;
+  oLng: number;
+  dLat: number;
+  dLng: number;
+  country: string;
+  speedMs: number;
+  altitudeM: number;
+  cycleSec: number;
+  phase: number;
+}
+
+const SIM_ROUTES: SimulatedRoute[] = [
+  { callsign: 'THY001', origin: 'IST', destination: 'JFK', oLat: 41.27, oLng: 28.75, dLat: 40.64, dLng: -73.78, country: 'Türkiye', speedMs: 252, altitudeM: 11200, cycleSec: 3600, phase: 0.12 },
+  { callsign: 'THY009', origin: 'IST', destination: 'LAX', oLat: 41.27, oLng: 28.75, dLat: 33.94, dLng: -118.40, country: 'Türkiye', speedMs: 258, altitudeM: 11500, cycleSec: 4400, phase: 0.44 },
+  { callsign: 'THY198', origin: 'IST', destination: 'HND', oLat: 41.27, oLng: 28.75, dLat: 35.55, dLng: 139.78, country: 'Türkiye', speedMs: 249, altitudeM: 11000, cycleSec: 3900, phase: 0.68 },
+  { callsign: 'THY1952', origin: 'LHR', destination: 'IST', oLat: 51.47, oLng: -0.45, dLat: 41.27, dLng: 28.75, country: 'Türkiye', speedMs: 238, altitudeM: 10600, cycleSec: 1800, phase: 0.25 },
+  { callsign: 'THY061', origin: 'IST', destination: 'DXB', oLat: 41.27, oLng: 28.75, dLat: 25.25, dLng: 55.36, country: 'Türkiye', speedMs: 242, altitudeM: 10900, cycleSec: 2100, phase: 0.52 },
+  { callsign: 'THY54', origin: 'IST', destination: 'SIN', oLat: 41.27, oLng: 28.75, dLat: 1.36, dLng: 103.99, country: 'Türkiye', speedMs: 255, altitudeM: 11300, cycleSec: 4100, phase: 0.81 },
+  { callsign: 'DLH400', origin: 'FRA', destination: 'JFK', oLat: 50.03, oLng: 8.56, dLat: 40.64, dLng: -73.78, country: 'Almanya', speedMs: 247, altitudeM: 10800, cycleSec: 3200, phase: 0.34 },
+  { callsign: 'BAW117', origin: 'LHR', destination: 'JFK', oLat: 51.47, oLng: -0.45, dLat: 40.64, dLng: -73.78, country: 'Birleşik Krallık', speedMs: 245, altitudeM: 10700, cycleSec: 2900, phase: 0.61 },
+  { callsign: 'AFR006', origin: 'CDG', destination: 'JFK', oLat: 49.01, oLng: 2.55, dLat: 40.64, dLng: -73.78, country: 'Fransa', speedMs: 248, altitudeM: 11000, cycleSec: 3100, phase: 0.77 },
+  { callsign: 'UAE201', origin: 'DXB', destination: 'JFK', oLat: 25.25, oLng: 55.36, dLat: 40.64, dLng: -73.78, country: 'BAE', speedMs: 256, altitudeM: 11800, cycleSec: 4800, phase: 0.19 },
+  { callsign: 'UAE412', origin: 'DXB', destination: 'SYD', oLat: 25.25, oLng: 55.36, dLat: -33.94, dLng: 151.18, country: 'BAE', speedMs: 259, altitudeM: 11600, cycleSec: 4700, phase: 0.56 },
+  { callsign: 'QTR701', origin: 'DOH', destination: 'JFK', oLat: 25.27, oLng: 51.61, dLat: 40.64, dLng: -73.78, country: 'Katar', speedMs: 254, altitudeM: 11400, cycleSec: 4600, phase: 0.42 },
+  { callsign: 'SIA023', origin: 'SIN', destination: 'JFK', oLat: 1.36, oLng: 103.99, dLat: 40.64, dLng: -73.78, country: 'Singapur', speedMs: 261, altitudeM: 12100, cycleSec: 5200, phase: 0.28 },
+  { callsign: 'ANA008', origin: 'NRT', destination: 'SFO', oLat: 35.77, oLng: 140.39, dLat: 37.62, dLng: -122.38, country: 'Japonya', speedMs: 253, altitudeM: 11300, cycleSec: 3800, phase: 0.65 },
+  { callsign: 'JAL006', origin: 'HND', destination: 'JFK', oLat: 35.55, oLng: 139.78, dLat: 40.64, dLng: -73.78, country: 'Japonya', speedMs: 257, altitudeM: 11600, cycleSec: 4600, phase: 0.08 },
+  { callsign: 'KAL011', origin: 'ICN', destination: 'LAX', oLat: 37.46, oLng: 126.44, dLat: 33.94, dLng: -118.40, country: 'Güney Kore', speedMs: 255, altitudeM: 11400, cycleSec: 4200, phase: 0.72 },
+  { callsign: 'CPA251', origin: 'HKG', destination: 'LHR', oLat: 22.31, oLng: 113.92, dLat: 51.47, dLng: -0.45, country: 'Çin', speedMs: 251, altitudeM: 11200, cycleSec: 4300, phase: 0.31 },
+  { callsign: 'CCA981', origin: 'PEK', destination: 'JFK', oLat: 40.08, oLng: 116.58, dLat: 40.64, dLng: -73.78, country: 'Çin', speedMs: 252, altitudeM: 11100, cycleSec: 4500, phase: 0.59 },
+  { callsign: 'AIC101', origin: 'DEL', destination: 'JFK', oLat: 28.56, oLng: 77.10, dLat: 40.64, dLng: -73.78, country: 'Hindistan', speedMs: 250, altitudeM: 11200, cycleSec: 4700, phase: 0.85 },
+  { callsign: 'QFA011', origin: 'SYD', destination: 'LAX', oLat: -33.94, oLng: 151.18, dLat: 33.94, dLng: -118.40, country: 'Avustralya', speedMs: 258, altitudeM: 11700, cycleSec: 4900, phase: 0.14 },
+  { callsign: 'TAM8084', origin: 'GRU', destination: 'LHR', oLat: -23.43, oLng: -46.47, dLat: 51.47, dLng: -0.45, country: 'Brezilya', speedMs: 249, altitudeM: 11100, cycleSec: 4100, phase: 0.47 },
+  { callsign: 'AAL950', origin: 'GRU', destination: 'JFK', oLat: -23.43, oLng: -46.47, dLat: 40.64, dLng: -73.78, country: 'ABD', speedMs: 246, altitudeM: 10900, cycleSec: 3600, phase: 0.22 },
+  { callsign: 'DAL200', origin: 'ATL', destination: 'JNB', oLat: 33.64, oLng: -84.43, dLat: -26.14, dLng: 28.25, country: 'ABD', speedMs: 256, altitudeM: 11500, cycleSec: 5100, phase: 0.74 },
+  { callsign: 'ETH500', origin: 'ADD', destination: 'IAD', oLat: 8.98, oLng: 38.80, dLat: 38.95, dLng: -77.46, country: 'Etiyopya', speedMs: 248, altitudeM: 11000, cycleSec: 4600, phase: 0.37 },
+  { callsign: 'SAA234', origin: 'JNB', destination: 'LHR', oLat: -26.14, oLng: 28.25, dLat: 51.47, dLng: -0.45, country: 'Güney Afrika', speedMs: 247, altitudeM: 11100, cycleSec: 4000, phase: 0.62 },
+  { callsign: 'IBE6841', origin: 'MAD', destination: 'EZE', oLat: 40.47, oLng: -3.56, dLat: -34.82, dLng: -58.54, country: 'İspanya', speedMs: 249, altitudeM: 11200, cycleSec: 4200, phase: 0.16 },
+  { callsign: 'KLM601', origin: 'AMS', destination: 'LAX', oLat: 52.31, oLng: 4.76, dLat: 33.94, dLng: -118.40, country: 'Hollanda', speedMs: 247, altitudeM: 11000, cycleSec: 3900, phase: 0.51 },
+  { callsign: 'ACA001', origin: 'YYZ', destination: 'HND', oLat: 43.68, oLng: -79.63, dLat: 35.55, dLng: 139.78, country: 'Kanada', speedMs: 251, altitudeM: 11400, cycleSec: 4400, phase: 0.89 },
+  { callsign: 'AMX001', origin: 'MEX', destination: 'MAD', oLat: 19.44, oLng: -99.07, dLat: 40.47, dLng: -3.56, country: 'Meksika', speedMs: 248, altitudeM: 11100, cycleSec: 3900, phase: 0.27 },
+  { callsign: 'MSR985', origin: 'CAI', destination: 'JFK', oLat: 30.12, oLng: 31.41, dLat: 40.64, dLng: -73.78, country: 'Mısır', speedMs: 245, altitudeM: 10900, cycleSec: 4100, phase: 0.63 },
+];
+
+export function generateSimulatedFlights(nowMs = Date.now()): FlightTrack[] {
+  const nowSec = nowMs / 1000;
+  return SIM_ROUTES.map((r, i) => {
+    const t = ((nowSec / r.cycleSec) + r.phase) % 1;
+    const lat = r.oLat + (r.dLat - r.oLat) * t;
+    const lng = r.oLng + (r.dLng - r.oLng) * t;
+    const heading = (Math.atan2(r.dLng - r.oLng, r.dLat - r.oLat) * 180) / Math.PI;
+    return {
+      id: `sim-${r.callsign}-${i}`,
+      callsign: r.callsign,
+      origin: r.origin,
+      destination: r.destination,
+      originLat: r.oLat,
+      originLng: r.oLng,
+      destLat: r.dLat,
+      destLng: r.dLng,
+      lat,
+      lng,
+      altitudeM: r.altitudeM,
+      velocityMs: r.speedMs,
+      headingDeg: (heading + 360) % 360,
+      country: r.country,
+      simulated: true,
+    };
+  });
+}

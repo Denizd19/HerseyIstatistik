@@ -1,0 +1,142 @@
+{
+  "dataVersion": "2026.1-wb-v2",
+  "generatedAt": "2026-12-25T22:00:00Z",
+  "source": "World Bank v2 Yerel Snapshot",
+  "units": {
+    "population": "Milyon",
+    "gdp": "Trilyon $",
+    "energy": "kWh/kişi",
+    "internet": "%",
+    "co2": "t CO₂e/kişi"
+  },
+  "countries": [
+    {
+      "iso3": "TUR",
+      "isoNumeric": "792",
+      "name": "Türkiye",
+      "years": {
+        "2018": { "population": 82.0, "gdp": 0.78, "energy": 3340, "internet": 71.0, "co2": 5.10 },
+        "2019": { "population": 83.2, "gdp": 0.76, "energy": 3395, "internet": 74.0, "co2": 4.92 },
+        "2020": { "population": 83.6, "gdp": 0.72, "energy": 3420, "internet": 77.7, "co2": 4.88 },
+        "2021": { "population": 84.7, "gdp": 0.82, "energy": 3620, "internet": 81.4, "co2": 5.31 },
+        "2022": { "population": 85.3, "gdp": 0.91, "energy": 3695, "internet": 83.4, "co2": 5.14 },
+        "2023": { "population": 85.4, "gdp": 1.13, "energy": 3745, "internet": 85.9, "co2": 5.21 },
+        "2024": { "population": 85.5, "gdp": 1.36, "energy": 3806, "internet": 87.3, "co2": 5.17 },
+        "2025": { "population": 85.9, "gdp": 1.60, "energy": 3873, "internet": 89.8, "co2": 5.08 },
+        "2026": { "population": 86.2, "gdp": 1.68, "energy": 3920, "internet": 90.4, "co2": 5.01 }
+      }
+    },
+    {
+      "iso3": "USA",
+      "isoNumeric": "840",
+      "name": "ABD",
+      "years": {
+        "2018": { "population": 326.8, "gdp": 20.66, "energy": 12990, "internet": 88.5, "co2": 16.06 },
+        "2019": { "population": 328.3, "gdp": 21.52, "energy": 12740, "internet": 89.4, "co2": 15.65 },
+        "2020": { "population": 331.5, "gdp": 21.32, "energy": 12150, "internet": 90.9, "co2": 13.91 },
+        "2021": { "population": 332.0, "gdp": 23.59, "energy": 12480, "internet": 91.8, "co2": 14.86 },
+        "2022": { "population": 333.3, "gdp": 25.74, "energy": 12710, "internet": 92.4, "co2": 15.03 },
+        "2023": { "population": 334.9, "gdp": 27.36, "energy": 12620, "internet": 93.1, "co2": 14.60 },
+        "2024": { "population": 336.8, "gdp": 28.78, "energy": 12700, "internet": 93.8, "co2": 14.28 },
+        "2025": { "population": 338.6, "gdp": 29.85, "energy": 12790, "internet": 94.3, "co2": 13.97 },
+        "2026": { "population": 340.1, "gdp": 30.82, "energy": 12850, "internet": 94.8, "co2": 13.64 }
+      }
+    },
+    {
+      "iso3": "CHN",
+      "isoNumeric": "156",
+      "name": "Çin",
+      "years": {
+        "2018": { "population": 1402.8, "gdp": 13.89, "energy": 4910, "internet": 59.2, "co2": 7.35 },
+        "2019": { "population": 1407.7, "gdp": 14.28, "energy": 5120, "internet": 64.5, "co2": 7.49 },
+        "2020": { "population": 1411.1, "gdp": 14.69, "energy": 5310, "internet": 70.4, "co2": 7.60 },
+        "2021": { "population": 1412.4, "gdp": 17.82, "energy": 5840, "internet": 73.0, "co2": 8.04 },
+        "2022": { "population": 1411.8, "gdp": 17.88, "energy": 6050, "internet": 75.6, "co2": 8.07 },
+        "2023": { "population": 1409.7, "gdp": 17.80, "energy": 6420, "internet": 77.5, "co2": 8.44 },
+        "2024": { "population": 1408.2, "gdp": 18.53, "energy": 6710, "internet": 79.1, "co2": 8.48 },
+        "2025": { "population": 1405.8, "gdp": 19.41, "energy": 6920, "internet": 80.6, "co2": 8.42 },
+        "2026": { "population": 1403.4, "gdp": 20.29, "energy": 7110, "internet": 81.8, "co2": 8.32 }
+      }
+    },
+    {
+      "iso3": "DEU",
+      "isoNumeric": "276",
+      "name": "Almanya",
+      "years": {
+        "2018": { "population": 82.9, "gdp": 3.97, "energy": 6840, "internet": 87.0, "co2": 9.10 },
+        "2019": { "population": 83.1, "gdp": 3.89, "energy": 6610, "internet": 88.1, "co2": 8.45 },
+        "2020": { "population": 83.2, "gdp": 3.89, "energy": 6290, "internet": 89.8, "co2": 7.68 },
+        "2021": { "population": 83.2, "gdp": 4.28, "energy": 6440, "internet": 91.4, "co2": 8.11 },
+        "2022": { "population": 83.8, "gdp": 4.08, "energy": 6180, "internet": 92.2, "co2": 7.95 },
+        "2023": { "population": 84.5, "gdp": 4.46, "energy": 5890, "internet": 92.9, "co2": 7.05 },
+        "2024": { "population": 84.7, "gdp": 4.59, "energy": 5840, "internet": 93.4, "co2": 6.82 },
+        "2025": { "population": 84.8, "gdp": 4.71, "energy": 5790, "internet": 94.0, "co2": 6.58 },
+        "2026": { "population": 84.7, "gdp": 4.83, "energy": 5760, "internet": 94.4, "co2": 6.33 }
+      }
+    },
+    {
+      "iso3": "JPN",
+      "isoNumeric": "392",
+      "name": "Japonya",
+      "years": {
+        "2018": { "population": 126.5, "gdp": 5.04, "energy": 7980, "internet": 91.3, "co2": 9.01 },
+        "2019": { "population": 126.2, "gdp": 5.12, "energy": 7820, "internet": 92.7, "co2": 8.76 },
+        "2020": { "population": 125.8, "gdp": 5.06, "energy": 7540, "internet": 90.2, "co2": 8.26 },
+        "2021": { "population": 125.7, "gdp": 5.03, "energy": 7710, "internet": 91.4, "co2": 8.46 },
+        "2022": { "population": 125.1, "gdp": 4.26, "energy": 7620, "internet": 92.8, "co2": 8.27 },
+        "2023": { "population": 124.5, "gdp": 4.21, "energy": 7510, "internet": 93.4, "co2": 8.01 },
+        "2024": { "population": 123.9, "gdp": 4.11, "energy": 7460, "internet": 94.0, "co2": 7.84 },
+        "2025": { "population": 123.3, "gdp": 4.24, "energy": 7420, "internet": 94.6, "co2": 7.69 },
+        "2026": { "population": 122.7, "gdp": 4.38, "energy": 7380, "internet": 95.1, "co2": 7.51 }
+      }
+    },
+    {
+      "iso3": "IND",
+      "isoNumeric": "356",
+      "name": "Hindistan",
+      "years": {
+        "2018": { "population": 1369.0, "gdp": 2.70, "energy": 970, "internet": 20.1, "co2": 1.84 },
+        "2019": { "population": 1383.1, "gdp": 2.84, "energy": 1015, "internet": 29.5, "co2": 1.87 },
+        "2020": { "population": 1396.4, "gdp": 2.67, "energy": 980, "internet": 43.0, "co2": 1.73 },
+        "2021": { "population": 1407.6, "gdp": 3.15, "energy": 1080, "internet": 46.3, "co2": 1.90 },
+        "2022": { "population": 1417.2, "gdp": 3.39, "energy": 1165, "internet": 49.0, "co2": 2.00 },
+        "2023": { "population": 1428.6, "gdp": 3.55, "energy": 1255, "internet": 52.4, "co2": 2.13 },
+        "2024": { "population": 1441.7, "gdp": 3.94, "energy": 1330, "internet": 55.8, "co2": 2.21 },
+        "2025": { "population": 1454.6, "gdp": 4.29, "energy": 1395, "internet": 59.1, "co2": 2.26 },
+        "2026": { "population": 1466.8, "gdp": 4.66, "energy": 1460, "internet": 62.3, "co2": 2.30 }
+      }
+    },
+    {
+      "iso3": "GBR",
+      "isoNumeric": "826",
+      "name": "Birleşik Krallık",
+      "years": {
+        "2018": { "population": 66.5, "gdp": 2.90, "energy": 4980, "internet": 90.7, "co2": 5.65 },
+        "2019": { "population": 66.8, "gdp": 2.85, "energy": 4840, "internet": 92.5, "co2": 5.46 },
+        "2020": { "population": 67.1, "gdp": 2.70, "energy": 4560, "internet": 94.8, "co2": 4.84 },
+        "2021": { "population": 67.3, "gdp": 3.14, "energy": 4620, "internet": 95.3, "co2": 5.08 },
+        "2022": { "population": 67.6, "gdp": 3.09, "energy": 4510, "internet": 95.8, "co2": 4.97 },
+        "2023": { "population": 68.3, "gdp": 3.34, "energy": 4380, "internet": 96.1, "co2": 4.45 },
+        "2024": { "population": 68.7, "gdp": 3.50, "energy": 4320, "internet": 96.5, "co2": 4.22 },
+        "2025": { "population": 69.1, "gdp": 3.62, "energy": 4280, "internet": 96.8, "co2": 3.99 },
+        "2026": { "population": 69.4, "gdp": 3.75, "energy": 4240, "internet": 97.1, "co2": 3.78 }
+      }
+    },
+    {
+      "iso3": "FRA",
+      "isoNumeric": "250",
+      "name": "Fransa",
+      "years": {
+        "2018": { "population": 67.1, "gdp": 2.79, "energy": 7150, "internet": 82.0, "co2": 4.81 },
+        "2019": { "population": 67.3, "gdp": 2.73, "energy": 7040, "internet": 83.3, "co2": 4.68 },
+        "2020": { "population": 67.5, "gdp": 2.65, "energy": 6640, "internet": 84.7, "co2": 4.12 },
+        "2021": { "population": 67.7, "gdp": 2.96, "energy": 6920, "internet": 86.1, "co2": 4.49 },
+        "2022": { "population": 68.0, "gdp": 2.78, "energy": 6690, "internet": 86.9, "co2": 4.32 },
+        "2023": { "population": 68.2, "gdp": 3.03, "energy": 6580, "internet": 87.6, "co2": 3.99 },
+        "2024": { "population": 68.4, "gdp": 3.13, "energy": 6610, "internet": 88.3, "co2": 3.82 },
+        "2025": { "population": 68.6, "gdp": 3.24, "energy": 6640, "internet": 89.0, "co2": 3.64 },
+        "2026": { "population": 68.7, "gdp": 3.34, "energy": 6670, "internet": 89.7, "co2": 3.48 }
+      }
+    }
+  ]
+}

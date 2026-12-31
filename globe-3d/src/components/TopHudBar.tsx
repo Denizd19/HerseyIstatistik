@@ -1,0 +1,194 @@
+'use client';
+
+import React, { useEffect, useRef } from 'react';
+import { Globe2 } from 'lucide-react';
+import {
+  deterministicDemographyEngine,
+  type DemographyAnchor,
+} from '@/services/demographyCounterService';
+import type { StreamConnectionStatus } from '@/services/flightService';
+import type { AuroraForecast } from '@/services/types';
+import { useGlobeStore } from '@/store/useGlobeStore';
+
+interface TopHudBarProps {
+  worldAnchor: DemographyAnchor;
+  earthquakeCount: number;
+  eonetCount: number;
+  flightCount: number;
+  aurora: AuroraForecast | null;
+  streamStatus: StreamConnectionStatus;
+}
+
+const FMT = new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 0 });
+const FMT1 = new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 1 });
+
+export default function TopHudBar({
+  worldAnchor,
+  earthquakeCount,
+  eonetCount,
+  flightCount,
+  aurora,
+  streamStatus,
+}: TopHudBarProps) {
+  const popRef = useRef<HTMLSpanElement>(null);
+  const birthRef = useRef<HTMLSpanElement>(null);
+  const deathRef = useRef<HTMLSpanElement>(null);
+  const co2Ref = useRef<HTMLSpanElement>(null);
+  const energyRef = useRef<HTMLSpanElement>(null);
+  const forestRef = useRef<HTMLSpanElement>(null);
+  const waterRef = useRef<HTMLSpanElement>(null);
+  const netUsersRef = useRef<HTMLSpanElement>(null);
+  const emailsRef = useRef<HTMLSpanElement>(null);
+  const searchesRef = useRef<HTMLSpanElement>(null);
+  const netEnergyRef = useRef<HTMLSpanElement>(null);
+
+  const showDemography = useGlobeStore((s) => s.layers.demography);
+
+  useEffect(() => {
+    if (!showDemography) return;
+    let rafId = 0;
+    let last = 0;
+
+    const tick = (ts: number) => {
+      if (document.visibilityState !== 'hidden' && ts - last >= 110) {
+        last = ts;
+        const s = deterministicDemographyEngine.computeSnapshot(worldAnchor);
+        if (popRef.current) popRef.current.textContent = FMT.format(s.currentPopulation);
+        if (birthRef.current) birthRef.current.textContent = `+${FMT.format(s.birthsToday)}`;
+        if (deathRef.current) deathRef.current.textContent = `-${FMT.format(s.deathsToday)}`;
+        if (co2Ref.current) co2Ref.current.textContent = FMT.format(s.co2TonsToday);
+        if (energyRef.current) energyRef.current.textContent = FMT.format(s.energyMwhToday);
+        if (forestRef.current) forestRef.current.textContent = FMT1.format(s.forestLossHaToday);
+        if (waterRef.current) waterRef.current.textContent = FMT1.format(s.waterBillionLitersToday);
+        if (netUsersRef.current) netUsersRef.current.textContent = FMT.format(s.internetUsersNow);
+        if (emailsRef.current) emailsRef.current.textContent = FMT.format(s.emailsSentToday);
+        if (searchesRef.current) searchesRef.current.textContent = FMT.format(s.searchesToday);
+        if (netEnergyRef.current) netEnergyRef.current.textContent = FMT.format(s.internetEnergyMwhToday);
+      }
+      rafId = requestAnimationFrame(tick);
+    };
+
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [worldAnchor, showDemography]);
+
+  return (
+    <header className="pointer-events-none fixed left-3 right-3 top-3 z-30 flex items-center gap-2.5">
+      {/* Brand */}
+      <div className="glass-hud pointer-events-auto flex shrink-0 items-center gap-2.5 rounded-2xl px-3.5 py-2">
+        <div className="flex h-8 w-8 items-center justify-center rounded-xl border border-cyan-500/40 bg-cyan-500/15 text-cyan-300">
+          <Globe2 className="h-4 w-4" />
+        </div>
+        <div className="leading-tight">
+          <div className="text-sm font-extrabold tracking-tight text-white">
+            HerŞey<span className="text-cyan-400">İstatistik</span>{' '}
+            <span className="rounded bg-cyan-500/20 px-1 py-0.5 font-mono text-[10px] font-bold text-cyan-300">
+              3D
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5 text-[10px] text-slate-400">
+            <span>Küresel Canlı İstihbarat</span>
+            <span
+              className={`inline-flex items-center gap-1 rounded-full px-1.5 py-px font-mono text-[9px] font-semibold ${
+                streamStatus === 'live'
+                  ? 'bg-emerald-500/15 text-emerald-300'
+                  : streamStatus === 'reconnecting'
+                  ? 'bg-amber-500/15 text-amber-300'
+                  : 'bg-sky-500/15 text-sky-300'
+              }`}
+            >
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  streamStatus === 'live'
+                    ? 'bg-emerald-400'
+                    : streamStatus === 'reconnecting'
+                    ? 'animate-pulse bg-amber-400'
+                    : 'bg-sky-400'
+                }`}
+              />
+              {streamStatus === 'live'
+                ? 'Canlı'
+                : streamStatus === 'reconnecting'
+                ? 'Yeniden Bağlanıyor'
+                : 'Örnek Veri'}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* Worldometer + Internet Live Stats Ticker */}
+      <div className="glass-hud pointer-events-auto flex min-w-0 flex-1 items-center gap-4 overflow-x-auto rounded-2xl px-4 py-2 text-[11px] tabular-nums">
+        {showDemography && (
+          <>
+            <div className="shrink-0">
+              <div className="text-[9px] uppercase tracking-wider text-slate-400">Dünya Nüfusu</div>
+              <span ref={popRef} className="font-mono font-bold text-white" />
+            </div>
+            <div className="h-5 w-px shrink-0 bg-white/10" />
+            <div className="shrink-0">
+              <div className="text-[9px] uppercase tracking-wider text-slate-400">Bugün Doğan</div>
+              <span ref={birthRef} className="font-mono font-bold text-emerald-400" />
+            </div>
+            <div className="shrink-0">
+              <div className="text-[9px] uppercase tracking-wider text-slate-400">Bugün Ölen</div>
+              <span ref={deathRef} className="font-mono font-bold text-rose-400" />
+            </div>
+            <div className="h-5 w-px shrink-0 bg-white/10" />
+            <div className="shrink-0">
+              <div className="text-[9px] uppercase tracking-wider text-slate-400">CO₂ (Ton)</div>
+              <span ref={co2Ref} className="font-mono font-bold text-amber-300" />
+            </div>
+            <div className="shrink-0">
+              <div className="text-[9px] uppercase tracking-wider text-slate-400">Enerji (MWh)</div>
+              <span ref={energyRef} className="font-mono font-bold text-orange-300" />
+            </div>
+            <div className="shrink-0">
+              <div className="text-[9px] uppercase tracking-wider text-slate-400">Orman (Ha)</div>
+              <span ref={forestRef} className="font-mono font-bold text-rose-300" />
+            </div>
+            <div className="shrink-0">
+              <div className="text-[9px] uppercase tracking-wider text-slate-400">Su (Ml. L)</div>
+              <span ref={waterRef} className="font-mono font-bold text-cyan-300" />
+            </div>
+            <div className="h-5 w-px shrink-0 bg-white/10" />
+            <div className="shrink-0">
+              <div className="text-[9px] uppercase tracking-wider text-slate-400">İnternet Kullanıcısı</div>
+              <span ref={netUsersRef} className="font-mono font-bold text-sky-300" />
+            </div>
+            <div className="shrink-0">
+              <div className="text-[9px] uppercase tracking-wider text-slate-400">E-Posta (Günlük)</div>
+              <span ref={emailsRef} className="font-mono font-bold text-violet-300" />
+            </div>
+            <div className="shrink-0">
+              <div className="text-[9px] uppercase tracking-wider text-slate-400">Arama (Günlük)</div>
+              <span ref={searchesRef} className="font-mono font-bold text-teal-300" />
+            </div>
+            <div className="shrink-0">
+              <div className="text-[9px] uppercase tracking-wider text-slate-400">İnternet Enerji (MWh)</div>
+              <span ref={netEnergyRef} className="font-mono font-bold text-amber-200" />
+            </div>
+            <div className="h-5 w-px shrink-0 bg-white/10" />
+          </>
+        )}
+        <div className="shrink-0">
+          <div className="text-[9px] uppercase tracking-wider text-slate-400">Aurora Kp</div>
+          <span className="font-mono font-bold text-emerald-300">
+            {aurora ? aurora.kpIndex.toFixed(1) : '—'}
+          </span>
+        </div>
+        <div className="shrink-0">
+          <div className="text-[9px] uppercase tracking-wider text-slate-400">24s Deprem</div>
+          <span className="font-mono font-bold text-amber-400">{earthquakeCount}</span>
+        </div>
+        <div className="shrink-0">
+          <div className="text-[9px] uppercase tracking-wider text-slate-400">Afet</div>
+          <span className="font-mono font-bold text-orange-400">{eonetCount}</span>
+        </div>
+        <div className="shrink-0">
+          <div className="text-[9px] uppercase tracking-wider text-slate-400">Uçuş</div>
+          <span className="font-mono font-bold text-sky-300">{flightCount}</span>
+        </div>
+      </div>
+    </header>
+  );
+}
