@@ -508,8 +508,13 @@ export default function FlightRadarView({
             </div>
             <button
               type="button"
-              onClick={() => setSelectedAirport(null)}
-              className="rounded p-1 text-slate-400 hover:bg-white/10 hover:text-white"
+              onClick={(e) => {
+                e.stopPropagation();
+                setSelectedAirport(null);
+              }}
+              onPointerDown={(e) => e.stopPropagation()}
+              aria-label="Kalkış panelini kapat"
+              className="relative z-10 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-white/10 hover:text-white"
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -553,8 +558,13 @@ export default function FlightRadarView({
             <div className="font-bold text-white">ADS-B Sağlayıcı Matrisi & Kota Kuralları</div>
             <button
               type="button"
-              onClick={() => setShowProvidersPanel(false)}
-              className="rounded p-1 text-slate-400 hover:bg-white/10"
+              onClick={(e) => {
+                e.stopPropagation();
+                setShowProvidersPanel(false);
+              }}
+              onPointerDown={(e) => e.stopPropagation()}
+              aria-label="Sağlayıcı panelini kapat"
+              className="relative z-10 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-white/10 hover:text-white"
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -592,8 +602,13 @@ export default function FlightRadarView({
             <div className="font-bold text-orange-200">Cloudflare Radar (İzole Uç Noktalar)</div>
             <button
               type="button"
-              onClick={() => setShowCfPanel(false)}
-              className="rounded p-1 text-slate-400 hover:bg-white/10"
+              onClick={(e) => {
+                e.stopPropagation();
+                setShowCfPanel(false);
+              }}
+              onPointerDown={(e) => e.stopPropagation()}
+              aria-label="Cloudflare panelini kapat"
+              className="relative z-10 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-white/10 hover:text-white"
             >
               <X className="h-3.5 w-3.5" />
             </button>

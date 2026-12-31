@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
+import { cachedJsonResponse } from '@/lib/serverCache';
 import { getAdsbProviderSpec, type AdsbProviderId } from '@/lib/adsbProviders';
 import { classifyFlightCallsign } from '@/lib/flightClassifier';
-import { cacheGet, cacheSet, getPubSubStatus, publishChannel } from '@/lib/redisPubSub';
+import { cacheGet, cacheGetStale, cacheSet, getPubSubStatus, publishChannel } from '@/lib/redisPubSub';
 import type { FlightTrack, LayerSourceMode } from '@/services/types';
 
 export const dynamic = 'force-dynamic';
@@ -377,66 +378,44 @@ async function fetchOpenSkyGlobal(): Promise<{ status: number; items: FlightTrac
   }
 }
 
-export async function GET(request: Request) {
-  const { searchParams } = new URL(request.url);
-  const latParam = searchParams.get('lat');
-  const lngParam = searchParams.get('lng');
-  const distParam = Number(searchParams.get('dist') ?? '250');
-  const pubsub = getPubSubStatus();
+interface GlobalRefreshResult {
+  source: LayerSourceMode;
+  provider: string;
+  providerName: string;
+  statusNote: string;
+  updatedAt: number;
+  items: FlightTrack[];
+}
 
-  // 1) Regional zoom query (AvioADSB -> adsb.lol -> adsb.fi -> airplanes.live -> ADS-B Exchange)
-  if (latParam !== null && lngParam !== null) {
-    const lat = Number(latParam);
-    const lng = Number(lngParam);
-    if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
-      return NextResponse.json({ error: 'Geçersiz bölge koordinatları' }, { status: 400 });
-    }
-    const regDist = Math.max(50, Math.min(250, Math.round(Number.isFinite(distParam) ? distParam : 250)));
-    const regKey = `adsbreg:${lat.toFixed(2)}:${lng.toFixed(2)}:${regDist}`;
-    const regCached = await cacheGet<{ items: FlightTrack[]; provider: AdsbProviderId }>(regKey);
-    if (regCached) {
-      return NextResponse.json({
-        source: 'cache' as LayerSourceMode,
-        provider: regCached.data.provider,
-        providerName: getAdsbProviderSpec(regCached.data.provider).name,
-        cacheBackend: pubsub.backend,
-        statusNote: 'Bölgesel ADS-B önbellek verisi',
-        updatedAt: regCached.storedAt,
-        items: regCached.data.items,
-      });
-    }
-    const regional = await fetchRegionalProviders(lat, lng, regDist);
-    if (regional && regional.items.length > 0) {
-      await cacheSet(regKey, regional, 25_000);
-      return NextResponse.json({
-        source: 'live' as LayerSourceMode,
-        provider: regional.provider,
-        providerName: getAdsbProviderSpec(regional.provider).name,
-        cacheBackend: pubsub.backend,
-        statusNote: `${getAdsbProviderSpec(regional.provider).name} canlı bölgesel ADS-B akışı`,
-        updatedAt: Date.now(),
-        items: regional.items,
-      });
-    }
-  }
+const GLOBAL_STALE_MS = 5 * 60_000;
+const REG_STALE_MS = 2 * 60_000;
 
-  // 2) Shared 50s global cache (Redis REST or in-memory pub/sub)
-  const cached = await cacheGet<CachedGlobalPayload>(GLOBAL_CACHE_KEY);
-  if (cached) {
-    return NextResponse.json({
-      source: 'cache' as LayerSourceMode,
-      provider: cached.data.provider,
-      providerName:
-        cached.data.provider === 'fallback'
-          ? 'Koridor Yedek Modeli'
-          : getAdsbProviderSpec(cached.data.provider).name,
-      cacheBackend: pubsub.backend,
-      statusNote: cached.data.statusNote,
-      updatedAt: cached.storedAt,
-      items: cached.data.items,
+let globalRefreshPromise: Promise<GlobalRefreshResult> | null = null;
+const regionalRefreshes = new Map<string, Promise<{ items: FlightTrack[]; provider: AdsbProviderId } | null>>();
+
+function kickRegionalRefresh(
+  lat: number,
+  lng: number,
+  dist: number
+): Promise<{ items: FlightTrack[]; provider: AdsbProviderId } | null> {
+  const key = `${lat.toFixed(2)}:${lng.toFixed(2)}:${dist}`;
+  let p = regionalRefreshes.get(key);
+  if (!p) {
+    p = fetchRegionalProviders(lat, lng, dist).finally(() => {
+      regionalRefreshes.delete(key);
+    });
+    regionalRefreshes.set(key, p);
+    // Persist into shared cache when the refresh resolves with data
+    void p.then((regional) => {
+      if (regional && regional.items.length > 0) {
+        void cacheSet(`adsbreg:${key}`, regional, 25_000);
+      }
     });
   }
+  return p;
+}
 
+async function refreshGlobalFlights(): Promise<GlobalRefreshResult> {
   // 3) Primary Global Feed: OpenSky Network (/api/states/all)
   const openSky = await fetchOpenSkyGlobal();
   if (openSky.items) {
@@ -452,15 +431,14 @@ export async function GET(request: Request) {
       updatedAt: Date.now(),
       items: openSky.items,
     });
-    return NextResponse.json({
-      source: 'live' as LayerSourceMode,
+    return {
+      source: 'live',
       provider: 'opensky',
       providerName: getAdsbProviderSpec('opensky').name,
-      cacheBackend: pubsub.backend,
       statusNote: payload.statusNote,
       updatedAt: Date.now(),
       items: openSky.items,
-    });
+    };
   }
 
   // 4) Backup when OpenSky is 429 / unreachable: multi-region open ADS-B aggregation
@@ -495,30 +473,141 @@ export async function GET(request: Request) {
       updatedAt: Date.now(),
       items: adsbItems,
     });
-    return NextResponse.json({
-      source: 'live' as LayerSourceMode,
+    return {
+      source: 'live',
       provider: activeProvider,
       providerName: getAdsbProviderSpec(activeProvider).name,
-      cacheBackend: pubsub.backend,
       statusNote: payload.statusNote,
       updatedAt: Date.now(),
       items: adsbItems,
-    });
+    };
   }
 
-  // 5) Final Fallback: transparently labeled (never disguised as live)
+  // 5) Final Fallback: transparently labeled (never disguised as live).
+  //    Cached briefly so repeated requests stay fast and SWR stale-serve works.
   const fallbackItems = generateGlobalCorridorFlights(720);
   const note =
     openSky.status === 429
       ? 'OpenSky hız sınırı (429) ve bölgesel ADS-B erişilemedi — etiketli yedek koridor verisi'
       : 'Harici ADS-B sağlayıcılarına erişilemedi — etiketli yedek koridor verisi';
-  return NextResponse.json({
-    source: 'fallback' as LayerSourceMode,
+  const fallbackPayload: CachedGlobalPayload = {
+    items: fallbackItems,
+    provider: 'fallback',
+    statusNote: note,
+  };
+  await cacheSet(GLOBAL_CACHE_KEY, fallbackPayload, 20_000);
+  return {
+    source: 'fallback',
     provider: 'fallback',
     providerName: 'Yedek Koridor Modeli',
-    cacheBackend: pubsub.backend,
     statusNote: note,
     updatedAt: Date.now(),
     items: fallbackItems,
+  };
+}
+
+function kickGlobalRefresh(): Promise<GlobalRefreshResult> {
+  if (!globalRefreshPromise) {
+    globalRefreshPromise = refreshGlobalFlights().finally(() => {
+      globalRefreshPromise = null;
+    });
+  }
+  return globalRefreshPromise;
+}
+
+export async function GET(request: Request) {
+  const { searchParams } = new URL(request.url);
+  const latParam = searchParams.get('lat');
+  const lngParam = searchParams.get('lng');
+  const distParam = Number(searchParams.get('dist') ?? '250');
+  const pubsub = getPubSubStatus();
+
+  // 1) Regional zoom query (AvioADSB -> adsb.lol -> adsb.fi -> airplanes.live -> ADS-B Exchange)
+  if (latParam !== null && lngParam !== null) {
+    const lat = Number(latParam);
+    const lng = Number(lngParam);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+      return NextResponse.json({ error: 'Geçersiz bölge koordinatları' }, { status: 400 });
+    }
+    const regDist = Math.max(50, Math.min(250, Math.round(Number.isFinite(distParam) ? distParam : 250)));
+    const regKey = `adsbreg:${lat.toFixed(2)}:${lng.toFixed(2)}:${regDist}`;
+    const regCached = await cacheGet<{ items: FlightTrack[]; provider: AdsbProviderId }>(regKey);
+    if (regCached) {
+      return cachedJsonResponse(`flights:reg:${regCached.storedAt}`, {
+        source: 'cache' as LayerSourceMode,
+        provider: regCached.data.provider,
+        providerName: getAdsbProviderSpec(regCached.data.provider).name,
+        cacheBackend: pubsub.backend,
+        statusNote: 'Bölgesel ADS-B önbellek verisi',
+        updatedAt: regCached.storedAt,
+        items: regCached.data.items,
+      });
+    }
+    // SWR: serve stale regional snapshot instantly, refresh in background
+    const regStale = await cacheGetStale<{ items: FlightTrack[]; provider: AdsbProviderId }>(regKey, REG_STALE_MS);
+    if (regStale) {
+      void kickRegionalRefresh(lat, lng, regDist);
+      return cachedJsonResponse(`flights:regs:${regStale.storedAt}`, {
+        source: 'cache' as LayerSourceMode,
+        provider: regStale.data.provider,
+        providerName: getAdsbProviderSpec(regStale.data.provider).name,
+        cacheBackend: pubsub.backend,
+        statusNote: 'Bölgesel ADS-B bayat veri — arka planda yenileniyor',
+        updatedAt: regStale.storedAt,
+        items: regStale.data.items,
+      });
+    }
+    const regional = await kickRegionalRefresh(lat, lng, regDist);
+    if (regional && regional.items.length > 0) {
+      return NextResponse.json({
+        source: 'live' as LayerSourceMode,
+        provider: regional.provider,
+        providerName: getAdsbProviderSpec(regional.provider).name,
+        cacheBackend: pubsub.backend,
+        statusNote: `${getAdsbProviderSpec(regional.provider).name} canlı bölgesel ADS-B akışı`,
+        updatedAt: Date.now(),
+        items: regional.items,
+      });
+    }
+  }
+
+  // 2) Shared global cache (Redis REST or in-memory pub/sub) — SWR on miss
+  const cached = await cacheGet<CachedGlobalPayload>(GLOBAL_CACHE_KEY);
+  if (cached) {
+    return cachedJsonResponse(`flights:glob:${cached.storedAt}`, {
+      source: 'cache' as LayerSourceMode,
+      provider: cached.data.provider,
+      providerName:
+        cached.data.provider === 'fallback'
+          ? 'Koridor Yedek Modeli'
+          : getAdsbProviderSpec(cached.data.provider).name,
+      cacheBackend: pubsub.backend,
+      statusNote: cached.data.statusNote,
+      updatedAt: cached.storedAt,
+      items: cached.data.items,
+    });
+  }
+
+  const stale = await cacheGetStale<CachedGlobalPayload>(GLOBAL_CACHE_KEY, GLOBAL_STALE_MS);
+  if (stale) {
+    void kickGlobalRefresh();
+    return cachedJsonResponse(`flights:globs:${stale.storedAt}`, {
+      source: 'cache' as LayerSourceMode,
+      provider: stale.data.provider,
+      providerName:
+        stale.data.provider === 'fallback'
+          ? 'Koridor Yedek Modeli'
+          : getAdsbProviderSpec(stale.data.provider).name,
+      cacheBackend: pubsub.backend,
+      statusNote: `${stale.data.statusNote} (bayat — arka planda yenileniyor)`,
+      updatedAt: stale.storedAt,
+      items: stale.data.items,
+    });
+  }
+
+  const result = await kickGlobalRefresh();
+  return NextResponse.json({
+    ...result,
+    cacheBackend: pubsub.backend,
   });
 }

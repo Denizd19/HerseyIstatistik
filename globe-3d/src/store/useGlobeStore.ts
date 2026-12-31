@@ -70,6 +70,8 @@ export interface GlobeStoreState {
   activeDrawerTab: DrawerTabId;
   activeWebcam: LiveWebcamItem | null;
   sourceStatus: Record<TrackedSourceKey, LayerSourceMode>;
+  livePaused: boolean;
+  lastSyncAt: number;
   toggleLayer: (id: LayerId) => void;
   setLayerEnabled: (id: LayerId, enabled: boolean) => void;
   setCompareCountryIso3: (iso3: string | null) => void;
@@ -94,8 +96,12 @@ export interface GlobeStoreState {
   clearFlyTarget: () => void;
   resetCamera: () => void;
   selectEntity: (entity: SelectedEntity | null) => void;
+  closeEntityPanel: () => void;
   openWebcam: (cam: LiveWebcamItem) => void;
   closeWebcam: () => void;
+  setLivePaused: (paused: boolean) => void;
+  toggleLivePaused: () => void;
+  markLiveSync: () => void;
   setSourceStatus: (key: TrackedSourceKey, mode: LayerSourceMode) => void;
   hydrateFromUrlParams: (params: URLSearchParams) => void;
 }
@@ -160,6 +166,8 @@ export const useGlobeStore = create<GlobeStoreState>((set) => ({
   compareCountryIso3: null,
   activeDrawerTab: 'overview',
   activeWebcam: null,
+  livePaused: false,
+  lastSyncAt: Date.now(),
   sourceStatus: {
     earthquakes: 'cache',
     eonet: 'cache',
@@ -224,6 +232,8 @@ export const useGlobeStore = create<GlobeStoreState>((set) => ({
       selectedEntity: entity,
       autoRotate: entity ? false : state.autoRotate,
     })),
+  closeEntityPanel: () =>
+    set({ selectedEntity: null, compareCountryIso3: null }),
   setActiveDrawerTab: (tab) => set({ activeDrawerTab: tab }),
   openWebcam: (cam) =>
     set({
@@ -231,7 +241,15 @@ export const useGlobeStore = create<GlobeStoreState>((set) => ({
       selectedEntity: { type: 'webcam', data: cam },
       autoRotate: false,
     }),
-  closeWebcam: () => set({ activeWebcam: null }),
+  closeWebcam: () =>
+    set((state) => ({
+      activeWebcam: null,
+      selectedEntity:
+        state.selectedEntity?.type === 'webcam' ? null : state.selectedEntity,
+    })),
+  setLivePaused: (paused) => set({ livePaused: paused }),
+  toggleLivePaused: () => set((state) => ({ livePaused: !state.livePaused })),
+  markLiveSync: () => set({ lastSyncAt: Date.now() }),
 
   setSourceStatus: (key, mode) =>
     set((state) => ({

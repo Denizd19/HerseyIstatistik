@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
 import BottomControlBar from './BottomControlBar';
 import CommandPaletteModal from './CommandPaletteModal';
@@ -18,7 +18,14 @@ import WeatherLegend from './WeatherLegend';
 import WebcamPreviewModal from './WebcamPreviewModal';
 import FlightRadarView from './radar/FlightRadarView';
 import type { AdsbProviderId } from '@/lib/adsbProviders';
+import {
+  extrapolateFlightTrack,
+  extrapolateSatellite,
+  extrapolateVessel,
+} from '@/lib/deadReckoning';
+import { findCityById, loadCityCatalog } from '@/lib/cityCatalog';
 import { parseSceneDeepLink, serializeSceneDeepLink } from '@/lib/deepLink';
+import { isLiveUpdateAllowed } from '@/lib/liveRefresh';
 import { fetchAirQualityData } from '@/services/airQualityService';
 import { fetchAuroraForecast } from '@/services/auroraService';
 import { fetchConnectivityData } from '@/services/connectivityService';
@@ -32,6 +39,7 @@ import {
   fetchFlightsRest,
   subscribeToFlights,
   type StreamConnectionStatus,
+  type StreamTransport,
 } from '@/services/flightService';
 import { fetchForestHotspots } from '@/services/forestWatchService';
 import { fetchMaritimeData } from '@/services/maritimeService';
@@ -45,6 +53,7 @@ import { useWeatherStore } from '@/store/useWeatherStore';
 import type {
   AirQualityPoint,
   AuroraForecast,
+  CityInfo,
   ConnectivityPayload,
   CountryMacroStat,
   CyberThreatArc,
@@ -93,20 +102,27 @@ export default function GlobeDashboard() {
   const [countries, setCountries] = useState<CountryMacroStat[]>([]);
   const [worldAnchor, setWorldAnchor] = useState<DemographyAnchor>(DEFAULT_WORLD_ANCHOR);
   const [flights, setFlights] = useState<FlightTrack[]>([]);
+  const [flightsAt, setFlightsAt] = useState(0);
   const [vessels, setVessels] = useState<MaritimeVessel[]>([]);
+  const [vesselsAt, setVesselsAt] = useState(0);
   const [ports, setPorts] = useState<MaritimePort[]>([]);
   const [satellites, setSatellites] = useState<SatelliteOrbitItem[]>([]);
+  const [satellitesAt, setSatellitesAt] = useState(0);
+  const [liveTick, setLiveTick] = useState(0);
+  const [visibleTick, setVisibleTick] = useState(0);
   const [cables, setCables] = useState<SubmarineCable[]>([]);
   const [cyberThreats, setCyberThreats] = useState<CyberThreatArc[]>([]);
   const [news, setNews] = useState<GeopoliticalNewsItem[]>([]);
   const [epidemicData, setEpidemicData] = useState<EpidemicDiseasePayload | null>(null);
   const [connectivityData, setConnectivityData] = useState<ConnectivityPayload | null>(null);
   const [cameras, setCameras] = useState<LiveWebcamItem[]>(PUBLIC_WEBCAMS);
+  const [cities, setCities] = useState<CityInfo[]>([]);
   const [streamStatus, setStreamStatus] = useState<StreamConnectionStatus>('fallback');
+  const [streamTransport, setStreamTransport] = useState<StreamTransport>('none');
   const [activeTab, setActiveTab] = useState<TopWorkspaceTab>('overview');
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [briefingOpen, setBriefingOpen] = useState(false);
-  const [deepLinkDone, setDeepLinkDone] = useState({ country: false, cam: false });
+  const [deepLinkDone, setDeepLinkDone] = useState({ country: false, cam: false, city: false });
   const [showModePicker, setShowModePicker] = useState(false);
   const [modeChecked, setModeChecked] = useState(false);
   const [flightMeta, setFlightMeta] = useState<{
@@ -144,23 +160,113 @@ export default function GlobeDashboard() {
   const selectEntity = useGlobeStore((s) => s.selectEntity);
   const openWebcam = useGlobeStore((s) => s.openWebcam);
   const flyTo = useGlobeStore((s) => s.flyTo);
+  const livePaused = useGlobeStore((s) => s.livePaused);
+  const markLiveSync = useGlobeStore((s) => s.markLiveSync);
 
-  // Global Ctrl+K / Cmd+K shortcut for Command Palette
+  // Snapshot the initial query string during render — before the debounced URL
+  // sync effect can rewrite it — so async deep-link resolution (?country/?cam)
+  // always sees the original params even if the user closes panels meanwhile.
+  const [deepLinkParams] = useState<URLSearchParams | null>(() =>
+    typeof window === 'undefined' ? null : new URLSearchParams(window.location.search)
+  );
+
+  // Global Ctrl+K / Cmd+K shortcut + Escape-to-close for the topmost overlay
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setPaletteOpen((v) => !v);
+        return;
       }
+      if (e.key !== 'Escape') return;
+      if (paletteOpen) {
+        setPaletteOpen(false);
+        return;
+      }
+      if (briefingOpen) {
+        setBriefingOpen(false);
+        return;
+      }
+      if (hubOpen) {
+        setHubOpen(false);
+        return;
+      }
+      const st = useGlobeStore.getState();
+      if (st.activeWebcam) {
+        st.closeWebcam();
+        return;
+      }
+      if (st.selectedEntity) st.closeEntityPanel();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
+  }, [paletteOpen, briefingOpen, hubOpen]);
+
+  // Visibility change: bump tick so polling effects refresh immediately on return
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') setVisibleTick((t) => t + 1);
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
   }, []);
 
-  // Deep-Link v2 hydration for ?country=<ISO3> and ?cam=<cameraId> once data arrives
+  // Only tick while at least one animated layer is enabled — zero re-renders
+  // when flights/maritime/satellites are all off.
+  const wantsLiveMotion =
+    layers.flights || activeTab === 'flight-radar' || layers.maritime || layers.iss;
+
+  // 1 Hz dead-reckoning ticker — paused when tab hidden, live paused, or no motion layer on
   useEffect(() => {
-    if (deepLinkDone.country || countries.length === 0) return;
-    const iso = new URLSearchParams(window.location.search).get('country')?.trim().toUpperCase();
+    if (livePaused || !wantsLiveMotion) return;
+    const timer = setInterval(() => {
+      if (isLiveUpdateAllowed(document.visibilityState === 'hidden', false)) {
+        setLiveTick((t) => t + 1);
+      }
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [livePaused, wantsLiveMotion]);
+
+  // Client-side extrapolated positions between server updates (reconciled on each fetch)
+  const liveFlights = useMemo(() => {
+    if (!layers.flights && activeTab !== 'flight-radar') return flights;
+    const dt = flightsAt > 0 ? (Date.now() - flightsAt) / 1000 : 0;
+    if (dt <= 0) return flights;
+    return flights.map((f) => extrapolateFlightTrack(f, dt));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [flights, flightsAt, liveTick, layers.flights, activeTab]);
+
+  const liveVessels = useMemo(() => {
+    if (!layers.maritime) return vessels;
+    const dt = vesselsAt > 0 ? (Date.now() - vesselsAt) / 1000 : 0;
+    if (dt <= 0) return vessels;
+    return vessels.map((v) => extrapolateVessel(v, dt));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [vessels, vesselsAt, liveTick, layers.maritime]);
+
+  const liveSatellites = useMemo(() => {
+    if (!layers.iss) return satellites;
+    const dt = satellitesAt > 0 ? (Date.now() - satellitesAt) / 1000 : 0;
+    if (dt <= 0) return satellites;
+    return satellites.map((s) => extrapolateSatellite(s, dt));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [satellites, satellitesAt, liveTick, layers.iss]);
+
+  // Lazy-load the global city catalog once (static /data/cities.json asset)
+  useEffect(() => {
+    let cancelled = false;
+    void loadCityCatalog().then((list) => {
+      if (!cancelled && list.length > 0) setCities(list);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Deep-Link v2 hydration for ?country=<ISO3>, ?city=<geonameId> and ?cam=<cameraId>
+  useEffect(() => {
+    if (deepLinkDone.country || countries.length === 0 || !deepLinkParams) return;
+    const iso = deepLinkParams.get('country')?.trim().toUpperCase();
     if (!iso) {
       setDeepLinkDone((p) => ({ ...p, country: true }));
       return;
@@ -171,11 +277,11 @@ export default function GlobeDashboard() {
       flyTo({ lat: hit.lat, lng: hit.lng, altitude: 1.25 });
     }
     setDeepLinkDone((p) => ({ ...p, country: true }));
-  }, [countries, deepLinkDone.country, selectEntity, flyTo]);
+  }, [countries, deepLinkDone.country, deepLinkParams, selectEntity, flyTo]);
 
   useEffect(() => {
-    if (deepLinkDone.cam || cameras.length === 0) return;
-    const camId = new URLSearchParams(window.location.search).get('cam')?.trim();
+    if (deepLinkDone.cam || cameras.length === 0 || !deepLinkParams) return;
+    const camId = deepLinkParams.get('cam')?.trim();
     if (!camId) {
       setDeepLinkDone((p) => ({ ...p, cam: true }));
       return;
@@ -186,7 +292,22 @@ export default function GlobeDashboard() {
       flyTo({ lat: hit.lat, lng: hit.lng, altitude: 0.6 });
     }
     setDeepLinkDone((p) => ({ ...p, cam: true }));
-  }, [cameras, deepLinkDone.cam, openWebcam, flyTo]);
+  }, [cameras, deepLinkDone.cam, deepLinkParams, openWebcam, flyTo]);
+
+  useEffect(() => {
+    if (deepLinkDone.city || cities.length === 0 || !deepLinkParams) return;
+    const cityId = deepLinkParams.get('city')?.trim();
+    if (!cityId) {
+      setDeepLinkDone((p) => ({ ...p, city: true }));
+      return;
+    }
+    const hit = findCityById(cityId, cities);
+    if (hit) {
+      selectEntity({ type: 'city', data: hit });
+      flyTo({ lat: hit.lat, lng: hit.lng, altitude: 0.4 });
+    }
+    setDeepLinkDone((p) => ({ ...p, city: true }));
+  }, [cities, deepLinkDone.city, deepLinkParams, selectEntity, flyTo]);
 
   // Hydrate initial view, mode, year & layers from URL query params or localStorage
   useEffect(() => {
@@ -228,6 +349,7 @@ export default function GlobeDashboard() {
           camera,
           layers,
           countryIso3: selectedEntity?.type === 'country' ? selectedEntity.data.iso3 : null,
+          cityId: selectedEntity?.type === 'city' ? selectedEntity.data.id : null,
           compareIso3: compareCountryIso3,
           tab: activeDrawerTab,
           camId: activeWebcam?.id ?? null,
@@ -262,7 +384,7 @@ export default function GlobeDashboard() {
 
   // 1) USGS Earthquakes (60s, gated by layer, rolling window 250)
   useEffect(() => {
-    if (!layers.earthquakes) return;
+    if (!layers.earthquakes || livePaused) return;
     let cancelled = false;
     const load = async () => {
       try {
@@ -271,6 +393,7 @@ export default function GlobeDashboard() {
           setEarthquakes(res.items.slice(0, 250));
           setEarthquakeBbox(res.bbox ?? null);
           setSourceStatus('earthquakes', res.source);
+          markLiveSync();
         }
       } catch {
         if (!cancelled) setSourceStatus('earthquakes', 'fallback');
@@ -278,17 +401,17 @@ export default function GlobeDashboard() {
     };
     void load();
     const timer = setInterval(() => {
-      if (document.visibilityState !== 'hidden') void load();
+      if (isLiveUpdateAllowed(document.visibilityState === 'hidden', false)) void load();
     }, 60_000);
     return () => {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [layers.earthquakes, earthquakeFeed, setSourceStatus]);
+  }, [layers.earthquakes, earthquakeFeed, livePaused, visibleTick, setSourceStatus, markLiveSync]);
 
-  // 2) NASA EONET Natural Disasters (5m, gated by layer, rolling window 80)
+  // 2) NASA EONET Natural Disasters (90s medium tier, gated by layer, rolling window 80)
   useEffect(() => {
-    if (!layers.eonet) return;
+    if (!layers.eonet || livePaused) return;
     let cancelled = false;
     const load = async () => {
       try {
@@ -296,22 +419,25 @@ export default function GlobeDashboard() {
         if (!cancelled) {
           setEonetEvents(res.items.slice(0, 80));
           setSourceStatus('eonet', res.source);
+          markLiveSync();
         }
       } catch {
         if (!cancelled) setSourceStatus('eonet', 'fallback');
       }
     };
     void load();
-    const timer = setInterval(load, 5 * 60_000);
+    const timer = setInterval(() => {
+      if (isLiveUpdateAllowed(document.visibilityState === 'hidden', false)) void load();
+    }, 90_000);
     return () => {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [layers.eonet, setSourceStatus]);
+  }, [layers.eonet, livePaused, visibleTick, setSourceStatus, markLiveSync]);
 
-  // 3) Global Forest Watch Hotspots (15m, gated by layer)
+  // 3) Global Forest Watch Hotspots (15m slow tier, gated by layer)
   useEffect(() => {
-    if (!layers.forestWatch) return;
+    if (!layers.forestWatch || livePaused) return;
     let cancelled = false;
     const load = async () => {
       try {
@@ -319,22 +445,25 @@ export default function GlobeDashboard() {
         if (!cancelled) {
           setForestHotspots(res.items);
           setSourceStatus('forestWatch', res.source);
+          markLiveSync();
         }
       } catch {
         if (!cancelled) setSourceStatus('forestWatch', 'fallback');
       }
     };
     void load();
-    const timer = setInterval(load, 15 * 60_000);
+    const timer = setInterval(() => {
+      if (isLiveUpdateAllowed(document.visibilityState === 'hidden', false)) void load();
+    }, 15 * 60_000);
     return () => {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [layers.forestWatch, setSourceStatus]);
+  }, [layers.forestWatch, livePaused, visibleTick, setSourceStatus, markLiveSync]);
 
-  // 4) Open-Meteo Air Quality (15m, gated by layer)
+  // 4) Open-Meteo Air Quality (120s medium tier, gated by layer)
   useEffect(() => {
-    if (!layers.airQuality) return;
+    if (!layers.airQuality || livePaused) return;
     let cancelled = false;
     const load = async () => {
       try {
@@ -342,22 +471,25 @@ export default function GlobeDashboard() {
         if (!cancelled) {
           setAirQuality(res.items);
           setSourceStatus('airQuality', res.source);
+          markLiveSync();
         }
       } catch {
         if (!cancelled) setSourceStatus('airQuality', 'fallback');
       }
     };
     void load();
-    const timer = setInterval(load, 15 * 60_000);
+    const timer = setInterval(() => {
+      if (isLiveUpdateAllowed(document.visibilityState === 'hidden', false)) void load();
+    }, 120_000);
     return () => {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [layers.airQuality, setSourceStatus]);
+  }, [layers.airQuality, livePaused, visibleTick, setSourceStatus, markLiveSync]);
 
   // 5) Electricity Carbon Intensity (15m, gated by layer)
   useEffect(() => {
-    if (!layers.electricity) return;
+    if (!layers.electricity || livePaused) return;
     let cancelled = false;
     const load = async () => {
       try {
@@ -365,21 +497,25 @@ export default function GlobeDashboard() {
         if (!cancelled) {
           setElectricityZones(res.items);
           setSourceStatus('electricity', res.source);
+          markLiveSync();
         }
       } catch {
         if (!cancelled) setSourceStatus('electricity', 'fallback');
       }
     };
     void load();
-    const timer = setInterval(load, 15 * 60_000);
+    const timer = setInterval(() => {
+      if (isLiveUpdateAllowed(document.visibilityState === 'hidden', false)) void load();
+    }, 15 * 60_000);
     return () => {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [layers.electricity, setSourceStatus]);
+  }, [layers.electricity, livePaused, visibleTick, setSourceStatus, markLiveSync]);
 
   // 6) NOAA SWPC Aurora Forecast (10m)
   useEffect(() => {
+    if (!layers.aurora || livePaused) return;
     let cancelled = false;
     const load = async () => {
       try {
@@ -387,18 +523,21 @@ export default function GlobeDashboard() {
         if (!cancelled) {
           setAurora(res);
           setSourceStatus('aurora', res.source);
+          markLiveSync();
         }
       } catch {
         if (!cancelled) setSourceStatus('aurora', 'fallback');
       }
     };
     void load();
-    const timer = setInterval(load, 10 * 60_000);
+    const timer = setInterval(() => {
+      if (isLiveUpdateAllowed(document.visibilityState === 'hidden', false)) void load();
+    }, 10 * 60_000);
     return () => {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [setSourceStatus]);
+  }, [layers.aurora, livePaused, visibleTick, setSourceStatus, markLiveSync]);
 
   // 7) World Bank + WHO GHO Population & Macro
   useEffect(() => {
@@ -420,11 +559,13 @@ export default function GlobeDashboard() {
 
   // 8) Live Flights (OpenSky global 10,000+ / adsb.lol / adsb.fi / airplanes.live / AvioADSB / ADS-B Exchange)
   useEffect(() => {
-    if (!layers.flights && activeTab !== 'flight-radar') return;
+    if ((!layers.flights && activeTab !== 'flight-radar') || livePaused) return;
     return subscribeToFlights(
       (batch) => {
         setFlights(batch.items);
+        setFlightsAt(Date.now());
         setSourceStatus('flights', batch.source);
+        markLiveSync();
         setFlightMeta({
           source: batch.source,
           provider: batch.provider ?? 'fallback',
@@ -433,9 +574,10 @@ export default function GlobeDashboard() {
           updatedAt: batch.updatedAt,
         });
       },
-      (st) => setStreamStatus(st)
+      (st) => setStreamStatus(st),
+      (t) => setStreamTransport(t)
     );
-  }, [layers.flights, activeTab, setSourceStatus]);
+  }, [layers.flights, activeTab, livePaused, visibleTick, setSourceStatus, markLiveSync]);
 
   // 8b) Regional adsb.lol zoom enrichment when zoomed close (altitude < 0.72)
   useEffect(() => {
@@ -462,9 +604,9 @@ export default function GlobeDashboard() {
     };
   }, [layers.flights, camera.lat, camera.lng, camera.altitude]);
 
-  // 9) Maritime AIS Vessels & Ports (10s, gated by layer, rolling window 50)
+  // 9) Maritime AIS Vessels & Ports (10s fast tier, gated by layer, rolling window 50)
   useEffect(() => {
-    if (!layers.maritime) return;
+    if (!layers.maritime || livePaused) return;
     let cancelled = false;
     const load = async () => {
       try {
@@ -472,7 +614,9 @@ export default function GlobeDashboard() {
         if (!cancelled) {
           setVessels(res.vessels.slice(0, 50));
           setPorts(res.ports);
+          setVesselsAt(Date.now());
           setSourceStatus('maritime', res.source);
+          markLiveSync();
         }
       } catch {
         if (!cancelled) setSourceStatus('maritime', 'fallback');
@@ -480,24 +624,26 @@ export default function GlobeDashboard() {
     };
     void load();
     const timer = setInterval(() => {
-      if (document.visibilityState !== 'hidden') void load();
+      if (isLiveUpdateAllowed(document.visibilityState === 'hidden', false)) void load();
     }, 10_000);
     return () => {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [layers.maritime, setSourceStatus]);
+  }, [layers.maritime, livePaused, visibleTick, setSourceStatus, markLiveSync]);
 
-  // 10) ISS & Multi-Satellite Orbits (4s, gated by layer)
+  // 10) ISS & Multi-Satellite Orbits (5m slow tier, gated by layer)
   useEffect(() => {
-    if (!layers.iss) return;
+    if (!layers.iss || livePaused) return;
     let cancelled = false;
     const load = async () => {
       try {
         const res = await fetchSatellites();
         if (!cancelled) {
           setSatellites(res.items);
+          setSatellitesAt(Date.now());
           setSourceStatus('iss', res.source);
+          markLiveSync();
         }
       } catch {
         if (!cancelled) setSourceStatus('iss', 'fallback');
@@ -505,36 +651,43 @@ export default function GlobeDashboard() {
     };
     void load();
     const timer = setInterval(() => {
-      if (document.visibilityState !== 'hidden') void load();
-    }, 10_000);
+      if (isLiveUpdateAllowed(document.visibilityState === 'hidden', false)) void load();
+    }, 5 * 60_000);
     return () => {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [layers.iss, setSourceStatus]);
+  }, [layers.iss, livePaused, visibleTick, setSourceStatus, markLiveSync]);
 
-  // 11) Submarine Fiber Optic Cables (gated by layer)
+  // 11) Submarine Fiber Optic Cables (10m slow tier, gated by layer)
   useEffect(() => {
-    if (!layers.submarineCables) return;
+    if (!layers.submarineCables || livePaused) return;
     let cancelled = false;
-    fetchSubmarineCables()
-      .then((res) => {
+    const load = async () => {
+      try {
+        const res = await fetchSubmarineCables();
         if (!cancelled) {
           setCables(res.items);
           setSourceStatus('submarineCables', res.source);
+          markLiveSync();
         }
-      })
-      .catch(() => {
+      } catch {
         if (!cancelled) setSourceStatus('submarineCables', 'fallback');
-      });
+      }
+    };
+    void load();
+    const timer = setInterval(() => {
+      if (isLiveUpdateAllowed(document.visibilityState === 'hidden', false)) void load();
+    }, 10 * 60_000);
     return () => {
       cancelled = true;
+      clearInterval(timer);
     };
-  }, [layers.submarineCables, setSourceStatus]);
+  }, [layers.submarineCables, livePaused, visibleTick, setSourceStatus, markLiveSync]);
 
-  // 12) Cyber Threat Arcs (6s rolling window 24, gated by layer)
+  // 12) Cyber Threat Arcs (6s fast tier, rolling window 24, gated by layer)
   useEffect(() => {
-    if (!layers.cyberThreats) return;
+    if (!layers.cyberThreats || livePaused) return;
     let cancelled = false;
     const load = async () => {
       try {
@@ -542,6 +695,7 @@ export default function GlobeDashboard() {
         if (!cancelled) {
           setCyberThreats(res.items.slice(0, 24));
           setSourceStatus('cyberThreats', res.source);
+          markLiveSync();
         }
       } catch {
         if (!cancelled) setSourceStatus('cyberThreats', 'fallback');
@@ -549,17 +703,17 @@ export default function GlobeDashboard() {
     };
     void load();
     const timer = setInterval(() => {
-      if (document.visibilityState !== 'hidden') void load();
+      if (isLiveUpdateAllowed(document.visibilityState === 'hidden', false)) void load();
     }, 6000);
     return () => {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [layers.cyberThreats, setSourceStatus]);
+  }, [layers.cyberThreats, livePaused, visibleTick, setSourceStatus, markLiveSync]);
 
-  // 13) Geopolitical News (GDELT, 15m, gated by layer)
+  // 13) Geopolitical News (GDELT, 120s medium tier, gated by layer)
   useEffect(() => {
-    if (!layers.news) return;
+    if (!layers.news || livePaused) return;
     let cancelled = false;
     const load = async () => {
       try {
@@ -567,18 +721,21 @@ export default function GlobeDashboard() {
         if (!cancelled) {
           setNews(res.items);
           setSourceStatus('news', res.source);
+          markLiveSync();
         }
       } catch {
         if (!cancelled) setSourceStatus('news', 'fallback');
       }
     };
     void load();
-    const timer = setInterval(load, 15 * 60_000);
+    const timer = setInterval(() => {
+      if (isLiveUpdateAllowed(document.visibilityState === 'hidden', false)) void load();
+    }, 120_000);
     return () => {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [layers.news, setSourceStatus]);
+  }, [layers.news, livePaused, visibleTick, setSourceStatus, markLiveSync]);
 
   // 15) Live Cameras + Server OWM availability check (no client API keys)
   useEffect(() => {
@@ -588,34 +745,46 @@ export default function GlobeDashboard() {
   }, []);
 
   useEffect(() => {
-    if (!layers.webcams) return;
+    if (!layers.webcams || livePaused) return;
     let cancelled = false;
     fetchCameras()
       .then((res) => {
-        if (!cancelled && res.items.length > 0) setCameras(res.items);
+        if (!cancelled && res.items.length > 0) {
+          setCameras(res.items);
+          markLiveSync();
+        }
       })
       .catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, [layers.webcams]);
+  }, [layers.webcams, livePaused, visibleTick, markLiveSync]);
 
-  // 16) Global 4.5G/5G Connectivity & Speed (Cloudflare Radar + local reference)
+  // 16) Global 4.5G/5G Connectivity & Speed (Cloudflare Radar + local reference, 5m slow tier)
   useEffect(() => {
+    if (!layers.connectivity || livePaused) return;
     let cancelled = false;
-    fetchConnectivityData()
-      .then((res) => {
-        if (cancelled) return;
-        setConnectivityData(res);
-        setSourceStatus('connectivity', res.source);
-      })
-      .catch(() => {
+    const load = async () => {
+      try {
+        const res = await fetchConnectivityData();
+        if (!cancelled) {
+          setConnectivityData(res);
+          setSourceStatus('connectivity', res.source);
+          markLiveSync();
+        }
+      } catch {
         if (!cancelled) setSourceStatus('connectivity', 'fallback');
-      });
+      }
+    };
+    void load();
+    const timer = setInterval(() => {
+      if (isLiveUpdateAllowed(document.visibilityState === 'hidden', false)) void load();
+    }, 5 * 60_000);
     return () => {
       cancelled = true;
+      clearInterval(timer);
     };
-  }, [setSourceStatus]);
+  }, [layers.connectivity, livePaused, visibleTick, setSourceStatus, markLiveSync]);
 
   // 14) Disease-Filterable Epidemic Map (loads ONLY when enabled, clears on toggle off)
   useEffect(() => {
@@ -643,15 +812,15 @@ export default function GlobeDashboard() {
       {activeTab === 'flight-radar' ? (
         <GlobeErrorBoundary>
           <FlightRadarView
-            flights={flights}
+            flights={liveFlights}
             flightSource={flightMeta.source}
             flightProvider={flightMeta.provider}
             flightProviderName={flightMeta.providerName}
             flightStatusNote={flightMeta.statusNote}
             flightUpdatedAt={flightMeta.updatedAt}
             countries={countries}
-            satellites={satellites}
-            vessels={vessels}
+            satellites={liveSatellites}
+            vessels={liveVessels}
             ports={ports}
             cameras={cameras}
             aurora={aurora}
@@ -669,10 +838,11 @@ export default function GlobeDashboard() {
                 electricityZones={electricityZones}
                 aurora={aurora}
                 countries={countries}
-                flights={flights}
-                vessels={vessels}
+                cities={cities}
+                flights={liveFlights}
+                vessels={liveVessels}
                 ports={ports}
-                satellites={satellites}
+                satellites={liveSatellites}
                 cables={cables}
                 cyberThreats={cyberThreats}
                 news={news}
@@ -683,11 +853,12 @@ export default function GlobeDashboard() {
             ) : (
               <MercatorMap2D
                 countries={countries}
+                cities={cities}
                 earthquakes={earthquakes}
                 eonetEvents={eonetEvents}
-                flights={flights}
-                vessels={vessels}
-                satellites={satellites}
+                flights={liveFlights}
+                vessels={liveVessels}
+                satellites={liveSatellites}
                 cables={cables}
                 cyberThreats={cyberThreats}
                 news={news}
@@ -706,17 +877,19 @@ export default function GlobeDashboard() {
             earthquakes={earthquakes}
             eonetEvents={eonetEvents}
             cables={cables}
-            vessels={vessels}
+            vessels={liveVessels}
           />
           <RightDetailDrawer
             countries={countries}
+            cities={cities}
             news={news}
             eonetEvents={eonetEvents}
             forestHotspots={forestHotspots}
             earthquakes={earthquakes}
             earthquakeBbox={earthquakeBbox}
-            flights={flights}
-            vessels={vessels}
+            flights={liveFlights}
+            vessels={liveVessels}
+            satellites={liveSatellites}
             cameras={cameras}
             connectivityData={connectivityData}
             onOpenStandaloneRadar={() => setActiveTab('flight-radar')}
@@ -734,7 +907,7 @@ export default function GlobeDashboard() {
           <OperationsHubPanel
             open={hubOpen}
             onClose={() => setHubOpen(false)}
-            flights={flights}
+            flights={liveFlights}
             earthquakes={earthquakes}
             earthquakeBbox={earthquakeBbox}
             cameras={cameras}
@@ -750,6 +923,8 @@ export default function GlobeDashboard() {
         flightCount={flights.length}
         aurora={aurora}
         streamStatus={streamStatus}
+        streamTransport={streamTransport}
+        flightProviderName={flightMeta.providerName}
         activeTab={activeTab}
         onSelectTab={setActiveTab}
         onOpenCommandPalette={() => setPaletteOpen(true)}
@@ -760,7 +935,8 @@ export default function GlobeDashboard() {
         open={paletteOpen}
         onClose={() => setPaletteOpen(false)}
         countries={countries}
-        flights={flights}
+        cities={cities}
+        flights={liveFlights}
         cameras={cameras}
         cables={cables}
         earthquakes={earthquakes}

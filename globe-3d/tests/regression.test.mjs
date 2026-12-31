@@ -47,6 +47,20 @@ import connectivityRef from '../src/data/connectivity-4g-5g.json';
 import sources2026 from '../src/data/sources-2026.json';
 import { getConnectivityLabel } from '../src/layers/connectivityLayer.ts';
 import { findNearbyFlights, haversineDistanceNm } from '../src/lib/flightProximity.ts';
+import {
+  advanceGreatCircle,
+  clampExtrapolationDt,
+  extrapolateFlightTrack,
+  extrapolateSatellite,
+  extrapolateVessel,
+  MAX_GROUND_EXTRAPOLATION_SEC,
+  MAX_SATELLITE_EXTRAPOLATION_SEC,
+} from '../src/lib/deadReckoning.ts';
+import {
+  formatSyncAge,
+  isLiveUpdateAllowed,
+  nextReconnectDelayMs,
+} from '../src/lib/liveRefresh.ts';
 
 test('URL sayısal parametreleri: eksik/boş parametre 0 olmaz, 0 değeri korunur', () => {
   assert.equal(readFiniteNumberParam(new URLSearchParams('mode=2d'), 'lat'), null);
@@ -528,4 +542,424 @@ test('P2-8: AI analyze AUTH_ERROR fallback üretmez, upstream 5xx kural tabanlı
     if (prevGeminiKey === undefined) delete process.env.GEMINI_API_KEY;
     else process.env.GEMINI_API_KEY = prevGeminiKey;
   }
+});
+
+test('P3-1: closeWebcam aktif kamerayı ve webcam entity seçimini birlikte temizler', () => {
+  const cam = CURATED_CITY_CAMERAS[0];
+  useGlobeStore.getState().openWebcam(cam);
+  assert.equal(useGlobeStore.getState().activeWebcam?.id, cam.id);
+  assert.equal(useGlobeStore.getState().selectedEntity?.type, 'webcam');
+
+  useGlobeStore.getState().closeWebcam();
+  assert.equal(useGlobeStore.getState().activeWebcam, null);
+  assert.equal(useGlobeStore.getState().selectedEntity, null);
+});
+
+test('P3-2: closeWebcam webcam dışı seçili entityyi korur', () => {
+  const country = { iso3: 'TUR', isoNumeric: '792', nameTr: 'Türkiye', region: 'Avrupa', population: 85_000_000, popYear: 2025, birthRate: 12, deathRate: 6, lifeExp: 78, whoLifeExp: 78, gdpUsd: 1.3e12, inflationPct: 35, carbonIntensity: 360, renewablePct: 45, lat: 39, lng: 35 };
+  const cam = CURATED_CITY_CAMERAS[0];
+  useGlobeStore.getState().openWebcam(cam);
+  useGlobeStore.getState().selectEntity({ type: 'country', data: country });
+  useGlobeStore.getState().closeWebcam();
+  assert.equal(useGlobeStore.getState().activeWebcam, null);
+  assert.equal(useGlobeStore.getState().selectedEntity?.type, 'country');
+});
+
+test('P3-3: closeEntityPanel entity ve compare durumunu temizler, URL sync temiz parametre üretir', () => {
+  const country = { iso3: 'TUR', isoNumeric: '792', nameTr: 'Türkiye', region: 'Avrupa', population: 85_000_000, popYear: 2025, birthRate: 12, deathRate: 6, lifeExp: 78, whoLifeExp: 78, gdpUsd: 1.3e12, inflationPct: 35, carbonIntensity: 360, renewablePct: 45, lat: 39, lng: 35 };
+  const cam = CURATED_CITY_CAMERAS[0];
+  const st = useGlobeStore.getState();
+  st.selectEntity({ type: 'country', data: country });
+  st.setCompareCountryIso3('DEU');
+  st.openWebcam(cam);
+  st.selectEntity({ type: 'country', data: country });
+
+  const before = serializeSceneDeepLink({
+    mode: '3d',
+    year: 2026,
+    camera: useGlobeStore.getState().camera,
+    layers: useGlobeStore.getState().layers,
+    countryIso3: 'TUR',
+    compareIso3: 'DEU',
+    tab: 'overview',
+    camId: cam.id,
+  });
+  assert.equal(before.get('country'), 'TUR');
+  assert.equal(before.get('compare'), 'DEU');
+  assert.equal(before.get('cam'), cam.id);
+
+  useGlobeStore.getState().closeEntityPanel();
+  useGlobeStore.getState().closeWebcam();
+
+  const s = useGlobeStore.getState();
+  assert.equal(s.selectedEntity, null);
+  assert.equal(s.compareCountryIso3, null);
+  assert.equal(s.activeWebcam, null);
+
+  const after = serializeSceneDeepLink({
+    mode: '3d',
+    year: 2026,
+    camera: s.camera,
+    layers: s.layers,
+    countryIso3: s.selectedEntity?.type === 'country' ? s.selectedEntity.data.iso3 : null,
+    compareIso3: s.compareCountryIso3,
+    tab: s.activeDrawerTab,
+    camId: s.activeWebcam?.id ?? null,
+  });
+  assert.equal(after.get('country'), null);
+  assert.equal(after.get('compare'), null);
+  assert.equal(after.get('tab'), null);
+  assert.equal(after.get('cam'), null);
+
+  const reparsed = parseSceneDeepLink(after);
+  assert.equal(reparsed.countryIso3, undefined);
+  assert.equal(reparsed.compareIso3, undefined);
+  assert.equal(reparsed.camId, undefined);
+});
+
+test('P4-1 dead-reckoning: great-circle north/east advance and degenerate inputs', () => {
+  const north = advanceGreatCircle(0, 0, 0, 100, 100);
+  // ~10 km north at 100 m/s for 100 s ≈ 0.0899° latitude, longitude unchanged
+  assert.ok(Math.abs(north.lat - 0.08993) < 0.001, `lat=${north.lat}`);
+  assert.ok(Math.abs(north.lng) < 1e-6, `lng=${north.lng}`);
+
+  const east = advanceGreatCircle(0, 0, 90, 100, 100);
+  assert.ok(Math.abs(east.lat) < 1e-6, `lat=${east.lat}`);
+  assert.ok(Math.abs(east.lng - 0.08993) < 0.001, `lng=${east.lng}`);
+
+  const same = advanceGreatCircle(10, 20, 45, 250, 0);
+  assert.deepEqual(same, { lat: 10, lng: 20 });
+  const noSpeed = advanceGreatCircle(10, 20, 45, 0, 60);
+  assert.deepEqual(noSpeed, { lat: 10, lng: 20 });
+});
+
+test('P4-2 dead-reckoning: flight extrapolation clamps to 30s and preserves identity', () => {
+  const flight = {
+    id: 'f1',
+    callsign: 'THY123',
+    lat: 40, lng: 30,
+    velocityMs: 250,
+    headingDeg: 90,
+    origin: 'IST', destination: 'DXB',
+    originLat: 0, originLng: 0, destLat: 0, destLng: 0,
+    altitudeM: 10000, country: 'TR', simulated: false,
+  };
+  const d30 = extrapolateFlightTrack(flight, 30);
+  const d999 = extrapolateFlightTrack(flight, 999);
+  // Both clamp to MAX_GROUND_EXTRAPOLATION_SEC → identical position
+  assert.equal(d30.lat, d999.lat);
+  assert.equal(d30.lng, d999.lng);
+  assert.ok(d30.lng > 30, `expected eastward advance, got lng=${d30.lng}`);
+
+  const stationary = { ...flight, velocityMs: 0 };
+  assert.equal(extrapolateFlightTrack(stationary, 20), stationary);
+  assert.equal(clampExtrapolationDt(-5, 30), 0);
+  assert.equal(clampExtrapolationDt(999, MAX_GROUND_EXTRAPOLATION_SEC), MAX_GROUND_EXTRAPOLATION_SEC);
+});
+
+test('P4-3 dead-reckoning: vessel knots→m/s conversion moves along heading', () => {
+  const vessel = {
+    id: 'v1', name: 'MV Test', vesselType: 'Konteyner',
+    lat: 0, lng: 0, headingDeg: 90, speedKnots: 10,
+    originPort: 'A', destPort: 'B', flag: 'TR',
+  };
+  const moved = extrapolateVessel(vessel, 30);
+  assert.ok(moved.lng > 0.0005 && moved.lng < 0.01, `lng=${moved.lng}`);
+  assert.ok(Math.abs(moved.lat) < 1e-6);
+  assert.equal(extrapolateVessel(vessel, 0), vessel);
+});
+
+test('P4-4 dead-reckoning: satellite follows orbitPath with 95s steps from index 24', () => {
+  const orbitPath = Array.from({ length: 45 }, (_, i) => ({
+    lat: 10 + i * 0.5,
+    lng: 20 + i * 2,
+    alt: 0.1,
+  }));
+  // index 24 → lat 22, lng 68 (the "now" anchor)
+  const sat = {
+    id: 's1', noradId: 1, name: 'T', category: 'ISS',
+    lat: 22, lng: 68, altitudeKm: 400, velocityKmh: 27000,
+    swathKm: 100, orbitPath, color: '#fff',
+  };
+  const oneStep = extrapolateSatellite(sat, 95);
+  assert.ok(Math.abs(oneStep.lat - orbitPath[25].lat) < 1e-9);
+  assert.ok(Math.abs(oneStep.lng - orbitPath[25].lng) < 1e-9);
+
+  const halfStep = extrapolateSatellite(sat, 47.5);
+  assert.ok(Math.abs(halfStep.lat - (orbitPath[24].lat + orbitPath[25].lat) / 2) < 1e-9);
+
+  // dt is capped at MAX_SATELLITE_EXTRAPOLATION_SEC (360s) → index 24 + 360/95
+  const capped = extrapolateSatellite(sat, MAX_SATELLITE_EXTRAPOLATION_SEC);
+  const beyond = extrapolateSatellite(sat, MAX_SATELLITE_EXTRAPOLATION_SEC * 10);
+  assert.equal(capped.lat, beyond.lat);
+  assert.equal(capped.lng, beyond.lng);
+  // idx = 27.789 → interpolated between orbitPath[27] and [28]
+  const idx = 24 + MAX_SATELLITE_EXTRAPOLATION_SEC / 95;
+  const i0 = Math.floor(idx);
+  const t = idx - i0;
+  const expLat = orbitPath[i0].lat + (orbitPath[i0 + 1].lat - orbitPath[i0].lat) * t;
+  assert.ok(Math.abs(capped.lat - expLat) < 1e-9, `lat=${capped.lat} exp=${expLat}`);
+  assert.equal(extrapolateSatellite(sat, 0), sat);
+});
+
+test('P4-5 live-refresh gate: visibility + pause matrix', () => {
+  assert.equal(isLiveUpdateAllowed(false, false), true);
+  assert.equal(isLiveUpdateAllowed(true, false), false);
+  assert.equal(isLiveUpdateAllowed(false, true), false);
+  assert.equal(isLiveUpdateAllowed(true, true), false);
+});
+
+test('P4-6 SSE backoff: exponential, capped, safe on invalid attempts', () => {
+  assert.equal(nextReconnectDelayMs(1), 2000);
+  assert.equal(nextReconnectDelayMs(2), 4000);
+  assert.equal(nextReconnectDelayMs(3), 8000);
+  assert.equal(nextReconnectDelayMs(4), 16000);
+  assert.equal(nextReconnectDelayMs(5), 30000);
+  assert.equal(nextReconnectDelayMs(6), 30000);
+  assert.equal(nextReconnectDelayMs(0), 2000);
+  assert.equal(nextReconnectDelayMs(-3), 2000);
+  assert.equal(nextReconnectDelayMs(1, 500, 5000), 1000);
+  assert.equal(nextReconnectDelayMs(10, 500, 5000), 5000);
+});
+
+test('P4-7 sync age label formatting', () => {
+  assert.equal(formatSyncAge(5), '5 sn önce');
+  assert.equal(formatSyncAge(59), '59 sn önce');
+  assert.equal(formatSyncAge(90), '1 dk önce');
+  assert.equal(formatSyncAge(7200), '2 sa önce');
+  assert.equal(formatSyncAge(-1), '—');
+  assert.equal(formatSyncAge(NaN), '—');
+});
+
+// ---------- P5: City LOD layer + detail API ----------
+import {
+  cityLodTierForAltitude,
+  cityLodTierForZoom,
+  selectCitiesForLod,
+  selectCitiesInBounds,
+  searchCities,
+} from '../src/lib/cityCatalog.ts';
+import { GET as cityDetailGET } from '../src/app/api/cities/detail/route.ts';
+
+const mkCity = (over) => ({
+  id: 'c1',
+  name: 'Testville',
+  asciiName: 'Testville',
+  countryIso2: 'TR',
+  countryIso3: 'TUR',
+  countryName: 'Turkey',
+  admin1: null,
+  lat: 0,
+  lng: 0,
+  population: 1000,
+  timezone: 'UTC',
+  isCapital: false,
+  rank: 5,
+  ...over,
+});
+
+test('P5-1 city LOD thresholds (3D altitude + 2D zoom)', () => {
+  assert.equal(cityLodTierForAltitude(2.0), 'far');
+  assert.equal(cityLodTierForAltitude(1.1), 'far');
+  assert.equal(cityLodTierForAltitude(1.09), 'mid');
+  assert.equal(cityLodTierForAltitude(0.9), 'mid');
+  assert.equal(cityLodTierForAltitude(0.45), 'mid');
+  assert.equal(cityLodTierForAltitude(0.44), 'near');
+  assert.equal(cityLodTierForAltitude(0.1), 'near');
+  assert.equal(cityLodTierForZoom(3.0), 'far');
+  assert.equal(cityLodTierForZoom(4.5), 'mid');
+  assert.equal(cityLodTierForZoom(6.5), 'near');
+  assert.equal(cityLodTierForZoom(10), 'near');
+});
+
+test('P5-2 selectCitiesForLod: far=capitals/megacities, mid/near=viewport+rank', () => {
+  const capital = mkCity({ id: 'cap', name: 'Ankara', isCapital: true, lat: 40, lng: 33, population: 5e6 });
+  const mega = mkCity({ id: 'mega', name: 'Istanbul', lat: 41, lng: 29, population: 15e6, rank: 1 });
+  const smallFar = mkCity({ id: 'sf', name: 'Smallville', lat: -30, lng: -60, population: 50e3, rank: 500 });
+  const inView = mkCity({ id: 'iv', name: 'Nearburg', lat: 2, lng: 1, population: 200e3, rank: 20 });
+  const lowRank = mkCity({ id: 'lr', name: 'Lowrank', lat: 2, lng: 1, population: 10e3, rank: 60 });
+  const all = [capital, mega, smallFar, inView, lowRank];
+  const view = { lat: 0, lng: 0, radiusDeg: 15 };
+
+  const far = selectCitiesForLod(all, 'far', view);
+  assert.ok(far.some((c) => c.id === 'cap'));
+  assert.ok(far.some((c) => c.id === 'mega'));
+  assert.ok(!far.some((c) => c.id === 'sf'), 'far tier must ignore viewport');
+
+  const mid = selectCitiesForLod(all, 'mid', view);
+  assert.ok(mid.some((c) => c.id === 'iv'));
+  assert.ok(!mid.some((c) => c.id === 'sf'), 'mid must filter by viewport');
+  assert.ok(!mid.some((c) => c.id === 'lr'), 'mid must cap rank<=30');
+
+  const near = selectCitiesForLod(all, 'near', view);
+  assert.ok(near.some((c) => c.id === 'lr'), 'near keeps all viewport cities');
+  assert.ok(!near.some((c) => c.id === 'sf'), 'near still viewport-limited');
+});
+
+test('P5-2b selectCitiesInBounds respects lat/lng bbox', () => {
+  const inside = mkCity({ id: 'in', name: 'Inside', lat: 40, lng: 30 });
+  const outside = mkCity({ id: 'out', name: 'Outside', lat: 10, lng: 30 });
+  const bounds = { minLat: 35, maxLat: 45, minLng: 25, maxLng: 35 };
+  const near = selectCitiesInBounds([inside, outside], 'near', bounds);
+  assert.deepEqual(near.map((c) => c.id), ['in']);
+  const noBounds = selectCitiesInBounds([inside, outside], 'near', null);
+  assert.equal(noBounds.length, 2);
+});
+
+test('P5-3 searchCities accent/case tolerant (istanbul, izmir, sao paulo)', () => {
+  const istanbul = mkCity({
+    id: '34', name: 'İstanbul', asciiName: 'Istanbul',
+    countryName: 'Turkey', admin1: 'Istanbul', population: 15e6, rank: 1,
+  });
+  const izmir = mkCity({
+    id: '35', name: 'İzmir', asciiName: 'Izmir',
+    countryName: 'Turkey', admin1: 'İzmir Province', population: 4e6, rank: 3,
+  });
+  const saoPaulo = mkCity({
+    id: '36', name: 'São Paulo', asciiName: 'Sao Paulo',
+    countryName: 'Brazil', countryIso2: 'BR', countryIso3: 'BRA',
+    population: 22e6, rank: 1,
+  });
+  const cities = [istanbul, izmir, saoPaulo];
+
+  assert.equal(searchCities('istanbul', cities)[0]?.id, '34');
+  assert.equal(searchCities('ISTANBUL', cities)[0]?.id, '34');
+  assert.equal(searchCities('izmir', cities)[0]?.id, '35');
+  assert.equal(searchCities('sao paulo', cities)[0]?.id, '36');
+  assert.ok(searchCities('turkey', cities).length >= 2);
+  assert.ok(searchCities('brazil', cities).length >= 1);
+  assert.equal(searchCities('zzz-no-match', cities).length, 0);
+});
+
+test('P5-4 omni-search returns city hits with payload', () => {
+  const istanbul = mkCity({
+    id: '745044', name: 'Istanbul', asciiName: 'Istanbul',
+    countryName: 'Turkey', admin1: 'Istanbul', population: 15e6, rank: 1,
+  });
+  const hits = searchOmniIndex('istanbul', {
+    countries: [], cities: [istanbul], flights: [], cameras: [],
+    earthquakes: [], eonetEvents: [], cables: [],
+  });
+  const cityHit = hits.find((h) => h.kind === 'city');
+  assert.ok(cityHit, 'expected a city hit');
+  assert.equal(cityHit.payload.kind, 'city');
+  assert.equal(cityHit.payload.data.id, '745044');
+});
+
+test('P5-5 deep-link city param round-trip', () => {
+  const layers = Object.fromEntries(
+    ['countries', 'flights', 'earthquakes'].map((k) => [k, true])
+  );
+  const params = serializeSceneDeepLink({
+    mode: '3d', year: 2026,
+    camera: { lat: 41, lng: 29, altitude: 0.4 },
+    layers,
+    countryIso3: 'TUR', cityId: '745044',
+    compareIso3: 'DEU', tab: 'news', camId: null,
+  });
+  assert.equal(params.get('city'), '745044');
+  assert.equal(params.get('country'), null, 'country param removed when city set');
+  assert.equal(params.get('compare'), null);
+  assert.equal(params.get('tab'), null);
+
+  const parsed = parseSceneDeepLink(params);
+  assert.equal(parsed.cityId, '745044');
+  assert.equal(parsed.hasAnySceneParam, true);
+
+  // Clearing city restores normal country serialization
+  const cleared = serializeSceneDeepLink({
+    mode: '3d', year: 2026,
+    camera: { lat: 39, lng: 35, altitude: 1.6 },
+    layers,
+    countryIso3: 'TUR', cityId: null,
+    compareIso3: null, tab: null, camId: null,
+  });
+  assert.equal(cleared.get('city'), null);
+  assert.equal(cleared.get('country'), 'TUR');
+});
+
+test('P5-6 /api/cities/detail: offline -> UNAVAILABLE fields, then cache hit', async () => {
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async () => {
+    throw new Error('offline (test)');
+  };
+  try {
+    const req = new Request('http://localhost/api/cities/detail?id=745044');
+    const res1 = await cityDetailGET(req);
+    assert.equal(res1.status, 200);
+    const body1 = await res1.json();
+    assert.equal(body1.city.id, '745044');
+    assert.equal(body1.weather, null, 'weather must be null (UNAVAILABLE), not fake');
+    assert.equal(body1.elevationM, null);
+    assert.equal(body1.nearby.flightCount, 0);
+    assert.equal(body1.nearby.cameras.length, 0);
+    assert.equal(body1.nearby.news.length, 0);
+    assert.equal(body1.wikipedia, null);
+    assert.equal(body1.source, 'fallback');
+
+    const res2 = await cityDetailGET(new Request('http://localhost/api/cities/detail?id=745044'));
+    const body2 = await res2.json();
+    assert.equal(body2.source, 'cache', 'second call must be served from cache');
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test('P5-7 searchCities supports comma-separated "city, country" queries', () => {
+  const izmir = mkCity({
+    id: '35', name: 'İzmir', asciiName: 'Izmir',
+    countryName: 'Turkey', admin1: 'İzmir Province', population: 4e6, rank: 3,
+  });
+  const saoPaulo = mkCity({
+    id: '36', name: 'São Paulo', asciiName: 'Sao Paulo',
+    countryName: 'Brazil', countryIso2: 'BR', countryIso3: 'BRA',
+    population: 22e6, rank: 1,
+  });
+  const cities = [izmir, saoPaulo];
+
+  assert.equal(searchCities('izmir, turkey', cities)[0]?.id, '35');
+  assert.equal(searchCities('sao paulo, brazil', cities)[0]?.id, '36');
+  assert.equal(searchCities(' , ', cities).length, 0);
+});
+
+test('P5-8 /api/cities/detail rejects malformed NaN lat/lng cleanly with 404', async () => {
+  const res = await cityDetailGET(
+    new Request('http://localhost/api/cities/detail?lat=notanumber&lng=xyz')
+  );
+  assert.equal(res.status, 404);
+});
+
+// ---------- P6: SWR cache ----------
+import { swrFetch } from '../src/lib/serverCache.ts';
+
+test('P6-1 swrFetch: fresh hit, stale serve + singleflight background refresh', async () => {
+  let calls = 0;
+  const key = `test:swr:${Date.now()}:${Math.random()}`;
+  const fetcher = async () => {
+    calls += 1;
+    return { v: calls };
+  };
+
+  const r1 = await swrFetch(key, 30, fetcher);
+  assert.equal(r1.fromCache, false);
+  assert.equal(r1.data.v, 1);
+  assert.equal(calls, 1);
+
+  const r2 = await swrFetch(key, 30, fetcher);
+  assert.equal(r2.fromCache, true);
+  assert.equal(r2.stale, false);
+  assert.equal(calls, 1, 'fresh hit must not refetch');
+
+  await new Promise((r) => setTimeout(r, 45)); // let TTL expire
+
+  const r3 = await swrFetch(key, 30, fetcher);
+  assert.equal(r3.stale, true, 'expired entry served as stale');
+  assert.equal(r3.data.v, 1, 'stale payload returned instantly');
+
+  await new Promise((r) => setTimeout(r, 15)); // background refresh completes
+  assert.equal(calls, 2, 'exactly one background refresh (singleflight)');
+
+  const r4 = await swrFetch(key, 30, fetcher);
+  assert.equal(r4.data.v, 2);
+  assert.equal(r4.stale, false);
 });

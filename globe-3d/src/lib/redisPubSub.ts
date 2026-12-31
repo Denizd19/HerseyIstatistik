@@ -103,6 +103,25 @@ export async function cacheSet<T>(key: string, value: T, ttlMs: number): Promise
 }
 
 /**
+ * Stale-while-revalidate lookup: returns the in-memory entry even when its TTL
+ * has expired (up to `maxStaleMs` old). Redis-only deployments return null —
+ * callers then fall back to the normal cold path. Expired entries are evicted.
+ */
+export async function cacheGetStale<T>(
+  key: string,
+  maxStaleMs = 10 * 60_000
+): Promise<{ data: T; storedAt: number; stale: boolean } | null> {
+  const local = memCache.get(key);
+  if (!local) return null;
+  const now = Date.now();
+  if (now - local.storedAt > maxStaleMs) {
+    memCache.delete(key);
+    return null;
+  }
+  return { data: local.value as T, storedAt: local.storedAt, stale: now > local.expiresAt };
+}
+
+/**
  * Publishes a live telemetry event to all subscribed SSE clients.
  */
 export function publishChannel<T>(channel: string, payload: T): void {

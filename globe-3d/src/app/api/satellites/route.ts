@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { fetchJsonWithTimeout, getCached, setCached } from '@/lib/serverCache';
+import { fetchJsonWithTimeout, swrFetch } from '@/lib/serverCache';
 import type { SatelliteOrbitItem } from '@/services/types';
 
 export const dynamic = 'force-dynamic';
@@ -28,6 +28,28 @@ const SAT_SEEDS: SatSeed[] = [
   { id: 'sat-sl1', noradId: 44713, name: 'Starlink-3000 Grubu', category: 'Takımyıldız', inclinationDeg: 53.05, periodSec: 5736, altitudeKm: 550, velocityKmh: 27280, swathKm: 950, phaseOffset: 0.9, lngOffset: -125, color: '#e2e8f0' },
 ];
 
+const ISS_POS_KEY = 'space:iss-pos:v1';
+const ISS_POS_TTL_MS = 60_000;
+
+interface IssPos {
+  latitude: number;
+  longitude: number;
+  altitude: number;
+  velocity: number;
+  footprint: number;
+}
+
+async function fetchIssPos(): Promise<IssPos | null> {
+  try {
+    return await fetchJsonWithTimeout<IssPos>(
+      'https://api.wheretheiss.at/v1/satellites/25544',
+      3500
+    );
+  } catch {
+    return null;
+  }
+}
+
 function computeOrbitTrack(
   inclinationDeg: number,
   currentLat: number,
@@ -53,22 +75,10 @@ function computeOrbitTrack(
 }
 
 export async function GET() {
-  const cacheKey = 'space:satellites:v1';
-  const cached = getCached<{ items: SatelliteOrbitItem[]; issLive: boolean }>(cacheKey);
-  if (cached) {
-    return NextResponse.json({
-      source: cached.data.issLive ? 'cache' : 'fallback',
-      updatedAt: cached.cachedAt,
-      items: cached.data.items,
-    });
-  }
-
-  let issLivePos: { latitude: number; longitude: number; altitude: number; velocity: number; footprint: number } | null = null;
-  try {
-    issLivePos = await fetchJsonWithTimeout('https://api.wheretheiss.at/v1/satellites/25544', 3500);
-  } catch {
-    issLivePos = null;
-  }
+  // ISS telemetry is the only upstream call; SWR-cached for 60s. All other
+  // satellite positions are computed in-memory per request (no network).
+  const issRes = await swrFetch<IssPos | null>(ISS_POS_KEY, ISS_POS_TTL_MS, fetchIssPos, 10 * 60_000);
+  const issLivePos = issRes.data;
 
   const nowSec = Date.now() / 1000;
   const items: SatelliteOrbitItem[] = SAT_SEEDS.map((seed) => {
@@ -108,10 +118,12 @@ export async function GET() {
     };
   });
 
-  setCached(cacheKey, { items, issLive: Boolean(issLivePos) }, 8000);
-  return NextResponse.json({
-    source: issLivePos ? 'live' : 'fallback',
-    updatedAt: Date.now(),
-    items,
-  });
+  return NextResponse.json(
+    {
+      source: issLivePos ? (issRes.fromCache ? 'cache' : 'live') : 'fallback',
+      updatedAt: issRes.cachedAt || Date.now(),
+      items,
+    },
+    { headers: { 'Cache-Control': 'no-store' } }
+  );
 }

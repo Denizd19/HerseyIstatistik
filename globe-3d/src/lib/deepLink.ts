@@ -7,6 +7,7 @@ export interface SceneDeepLinkState {
   camera: CameraState;
   layers: Record<LayerId, boolean>;
   countryIso3?: string | null;
+  cityId?: string | null;
   compareIso3?: string | null;
   tab?: string | null;
   camId?: string | null;
@@ -20,6 +21,7 @@ export interface ParsedSceneDeepLink {
   altitude?: number;
   layers?: string[];
   countryIso3?: string;
+  cityId?: string;
   compareIso3?: string;
   tab?: string;
   camId?: string;
@@ -47,7 +49,16 @@ export function serializeSceneDeepLink(
       .join(',')
   );
 
-  if (state.countryIso3) {
+  if (state.cityId) {
+    params.set('city', state.cityId);
+    params.delete('country');
+    params.delete('compare');
+    params.delete('tab');
+  } else {
+    params.delete('city');
+  }
+
+  if (state.countryIso3 && !state.cityId) {
     params.set('country', state.countryIso3.toUpperCase());
     if (state.tab) params.set('tab', state.tab);
     else params.delete('tab');
@@ -56,7 +67,7 @@ export function serializeSceneDeepLink(
     } else {
       params.delete('compare');
     }
-  } else {
+  } else if (!state.cityId) {
     params.delete('country');
     params.delete('compare');
     params.delete('tab');
@@ -87,11 +98,12 @@ export function parseSceneDeepLink(params: URLSearchParams): ParsedSceneDeepLink
   const rawLayers = params.get('layers');
   const layers = rawLayers !== null ? rawLayers.split(',').filter(Boolean) : undefined;
   const countryIso3 = params.get('country')?.trim().toUpperCase() || undefined;
+  const cityId = params.get('city')?.trim() || undefined;
   const compareIso3 = params.get('compare')?.trim().toUpperCase() || undefined;
   const tab = params.get('tab')?.trim() || undefined;
   const camId = params.get('cam')?.trim() || undefined;
 
-  const hasAnySceneParam = Boolean(mode || countryIso3 || compareIso3 || tab || camId);
+  const hasAnySceneParam = Boolean(mode || countryIso3 || cityId || compareIso3 || tab || camId);
 
   return {
     mode,
@@ -101,6 +113,7 @@ export function parseSceneDeepLink(params: URLSearchParams): ParsedSceneDeepLink
     altitude,
     layers,
     countryIso3,
+    cityId,
     compareIso3,
     tab,
     camId,

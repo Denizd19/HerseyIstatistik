@@ -117,9 +117,12 @@ const SUBMARINE_CABLES: SubmarineCable[] = [
 ];
 
 export async function GET() {
-  return NextResponse.json({
-    source: 'fallback',
-    updatedAt: Date.now(),
-    items: SUBMARINE_CABLES,
-  });
+  return NextResponse.json(
+    {
+      source: 'fallback',
+      updatedAt: Date.now(),
+      items: SUBMARINE_CABLES,
+    },
+    { headers: { 'Cache-Control': 'public, s-maxage=3600, stale-while-revalidate=86400' } }
+  );
 }

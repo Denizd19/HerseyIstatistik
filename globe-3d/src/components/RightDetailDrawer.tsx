@@ -17,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import AtmosphereTab from '@/components/drawer/AtmosphereTab';
+import { CityDetailView, CountryCitiesCard } from '@/components/drawer/CityDetailView';
 import CountryCompareCard from '@/components/drawer/CountryCompareCard';
 import CountryMinimumWageCard from '@/components/drawer/CountryMinimumWageCard';
 import CountryNewsTab from '@/components/drawer/CountryNewsTab';
@@ -33,6 +34,7 @@ import { deterministicDemographyEngine } from '@/services/demographyCounterServi
 import { fetchFlightEnrichment } from '@/services/flightService';
 import { fetchPointWeather } from '@/services/weather/pointWeatherService';
 import type {
+  CityInfo,
   ConnectivityPayload,
   CountryMacroStat,
   EarthquakeEvent,
@@ -43,6 +45,7 @@ import type {
   GeopoliticalNewsItem,
   LiveWebcamItem,
   MaritimeVessel,
+  SatelliteOrbitItem,
   SelectedEntity,
 } from '@/services/types';
 import { useGlobeStore, type DrawerTabId } from '@/store/useGlobeStore';
@@ -65,6 +68,8 @@ interface RightDetailDrawerProps {
   earthquakeBbox?: number[] | null;
   flights?: FlightTrack[];
   vessels?: MaritimeVessel[];
+  satellites?: SatelliteOrbitItem[];
+  cities?: CityInfo[];
   cameras?: LiveWebcamItem[];
   connectivityData?: ConnectivityPayload | null;
   onOpenStandaloneRadar?: () => void;
@@ -358,6 +363,12 @@ function getEntityMeta(entity: SelectedEntity): { badge: string; title: string; 
         title: `Kp ${entity.data.kpIndex.toFixed(1)} — ${entity.data.stormLevelTr}`,
         insight: `Güneş rüzgarı ${FMT.format(entity.data.solarWindKms)} km/sn hızında; kutup ışıkları ${Math.round(entity.data.northOvalLat)}° enlemlerine kadar inebilir.`,
       };
+    case 'city':
+      return {
+        badge: `Şehir • ${entity.data.countryName}`,
+        title: `${entity.data.name}${entity.data.admin1 ? `, ${entity.data.admin1}` : ''}`,
+        insight: `${entity.data.name}, ${entity.data.countryName} sınırları içindeki canlı şehir istihbarat paneli; nüfus, hava durumu, hava kalitesi ve yakın çevre akışları burada birleştiriliyor.`,
+      };
     case 'flight':
       return {
         badge: 'Uçuş Takibi (ADS-B)',
@@ -448,6 +459,14 @@ function extractContextCoords(
   entity: SelectedEntity
 ): { lat: number; lng: number; label: string; iso3: string | null; countryName: string | null } {
   switch (entity.type) {
+    case 'city':
+      return {
+        lat: entity.data.lat,
+        lng: entity.data.lng,
+        label: `${entity.data.name}, ${entity.data.countryName}`,
+        iso3: entity.data.countryIso3,
+        countryName: entity.data.countryName,
+      };
     case 'country':
       return {
         lat: entity.data.lat,
@@ -605,12 +624,15 @@ export default function RightDetailDrawer({
   earthquakeBbox = null,
   flights = [],
   vessels = [],
+  satellites = [],
+  cities = [],
   cameras = [],
   connectivityData = null,
   onOpenStandaloneRadar,
 }: RightDetailDrawerProps) {
   const selectedEntity = useGlobeStore((s) => s.selectedEntity);
   const selectEntity = useGlobeStore((s) => s.selectEntity);
+  const closeEntityPanel = useGlobeStore((s) => s.closeEntityPanel);
   const openWebcam = useGlobeStore((s) => s.openWebcam);
   const sourceStatus = useGlobeStore((s) => s.sourceStatus);
   const activeTab = useGlobeStore((s) => s.activeDrawerTab);
@@ -672,6 +694,21 @@ export default function RightDetailDrawer({
 
   if (!selectedEntity) return null;
 
+  // Resolve freshest dead-reckoned telemetry for moving entities so the open
+  // drawer live-updates without resetting the user's selection.
+  const liveFlight =
+    selectedEntity.type === 'flight'
+      ? (flights.find((f) => f.id === selectedEntity.data.id) ?? selectedEntity.data)
+      : null;
+  const liveVessel =
+    selectedEntity.type === 'vessel'
+      ? (vessels.find((v) => v.id === selectedEntity.data.id) ?? selectedEntity.data)
+      : null;
+  const liveSatellite =
+    selectedEntity.type === 'satellite'
+      ? (satellites.find((s) => s.id === selectedEntity.data.id) ?? selectedEntity.data)
+      : null;
+
   const meta = getEntityMeta(selectedEntity);
   const ctx = extractContextCoords(selectedEntity);
 
@@ -687,8 +724,12 @@ export default function RightDetailDrawer({
         <button
           type="button"
           aria-label="Detay panelini kapat"
-          onClick={() => selectEntity(null)}
-          className="shrink-0 rounded-lg border border-white/10 bg-white/5 p-1 text-slate-300 hover:text-white"
+          onClick={(e) => {
+            e.stopPropagation();
+            closeEntityPanel();
+          }}
+          onPointerDown={(e) => e.stopPropagation()}
+          className="relative z-10 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-slate-300 hover:bg-white/10 hover:text-white"
         >
           <X className="h-4 w-4" />
         </button>
@@ -797,6 +838,7 @@ export default function RightDetailDrawer({
             countries={countries}
             connectivityData={connectivityData}
           />
+          <CountryCitiesCard countryIso3={selectedEntity.data.iso3} cities={cities} />
           <div className="space-y-1.5 text-xs tabular-nums">
             <div className="flex justify-between rounded-lg bg-white/[0.04] px-3 py-2">
               <span className="text-slate-400">Doğum / Ölüm Oranı</span>
@@ -1180,29 +1222,39 @@ export default function RightDetailDrawer({
         </div>
       )}
 
-      {selectedEntity.type === 'flight' && (
-        <FlightEnrichedDetail flight={selectedEntity.data} />
+      {selectedEntity.type === 'city' && (
+        <CityDetailView city={selectedEntity.data} countries={countries} />
       )}
 
-      {selectedEntity.type === 'vessel' && (
+      {selectedEntity.type === 'flight' && (
+        <FlightEnrichedDetail flight={liveFlight ?? selectedEntity.data} />
+      )}
+
+      {selectedEntity.type === 'vessel' && liveVessel && (
         <div className="space-y-2 text-xs tabular-nums">
           <div className="rounded-xl border border-teal-500/30 bg-teal-500/10 p-3 text-center">
             <div className="text-sm font-bold text-white">
-              {selectedEntity.data.originPort} → {selectedEntity.data.destPort}
+              {liveVessel.originPort} → {liveVessel.destPort}
             </div>
-            <div className="mt-0.5 text-[10px] text-teal-300">{selectedEntity.data.vesselType}</div>
+            <div className="mt-0.5 text-[10px] text-teal-300">{liveVessel.vesselType}</div>
           </div>
           <div className="flex justify-between rounded-lg bg-white/[0.04] px-3 py-2">
             <span className="text-slate-400">Hız</span>
-            <span className="font-mono text-white">{FMT1.format(selectedEntity.data.speedKnots)} knot</span>
+            <span className="font-mono text-white">{FMT1.format(liveVessel.speedKnots)} knot</span>
           </div>
           <div className="flex justify-between rounded-lg bg-white/[0.04] px-3 py-2">
             <span className="text-slate-400">Bayrak</span>
-            <span className="text-white">{selectedEntity.data.flag}</span>
+            <span className="text-white">{liveVessel.flag}</span>
           </div>
           <div className="flex justify-between rounded-lg bg-white/[0.04] px-3 py-2">
             <span className="text-slate-400">Rota Açısı</span>
-            <span className="font-mono text-white">{Math.round(selectedEntity.data.headingDeg)}°</span>
+            <span className="font-mono text-white">{Math.round(liveVessel.headingDeg)}°</span>
+          </div>
+          <div className="flex justify-between rounded-lg bg-white/[0.04] px-3 py-2">
+            <span className="text-slate-400">Canlı Konum</span>
+            <span className="font-mono text-white">
+              {liveVessel.lat.toFixed(2)}, {liveVessel.lng.toFixed(2)}
+            </span>
           </div>
         </div>
       )}
@@ -1255,28 +1307,28 @@ export default function RightDetailDrawer({
         </div>
       )}
 
-      {selectedEntity.type === 'satellite' && (
+      {selectedEntity.type === 'satellite' && liveSatellite && (
         <div className="space-y-2 text-xs tabular-nums">
           <div className="rounded-xl border border-cyan-500/35 bg-cyan-500/10 p-3 text-center">
             <div className="font-mono text-lg font-extrabold text-cyan-200">
-              {FMT.format(selectedEntity.data.velocityKmh)} km/sa
+              {FMT.format(liveSatellite.velocityKmh)} km/sa
             </div>
             <div className="text-[10px] text-slate-300">
-              NORAD #{selectedEntity.data.noradId} • {selectedEntity.data.category}
+              NORAD #{liveSatellite.noradId} • {liveSatellite.category}
             </div>
           </div>
           <div className="flex justify-between rounded-lg bg-white/[0.04] px-3 py-2">
             <span className="text-slate-400">İrtifa</span>
-            <span className="font-mono text-white">{selectedEntity.data.altitudeKm.toFixed(1)} km</span>
+            <span className="font-mono text-white">{liveSatellite.altitudeKm.toFixed(1)} km</span>
           </div>
           <div className="flex justify-between rounded-lg bg-white/[0.04] px-3 py-2">
             <span className="text-slate-400">Tarama Genişliği (Swath)</span>
-            <span className="font-mono text-emerald-300">{FMT.format(selectedEntity.data.swathKm)} km</span>
+            <span className="font-mono text-emerald-300">{FMT.format(liveSatellite.swathKm)} km</span>
           </div>
           <div className="flex justify-between rounded-lg bg-white/[0.04] px-3 py-2">
             <span className="text-slate-400">Koordinat</span>
             <span className="font-mono text-white">
-              {selectedEntity.data.lat.toFixed(2)}, {selectedEntity.data.lng.toFixed(2)}
+              {liveSatellite.lat.toFixed(2)}, {liveSatellite.lng.toFixed(2)}
             </span>
           </div>
         </div>

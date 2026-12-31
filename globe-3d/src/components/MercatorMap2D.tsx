@@ -13,10 +13,18 @@ import {
   getWorldCountryFeatures,
 } from '@/layers/populationLayer';
 import { getCyberSeverityColor } from '@/layers/cyberLayer';
+import {
+  cityLodTierForZoom,
+  formatCityPopulation,
+  selectCitiesInBounds,
+  type CityLodTier,
+  type LatLngBounds,
+} from '@/lib/cityCatalog';
 import { classifyFlightCallsign, FLIGHT_CATEGORY_META } from '@/lib/flightClassifier';
 import { splitCoordinatesAtAntimeridian } from '@/lib/geoMath';
 import type {
   AirQualityPoint,
+  CityInfo,
   ConnectivityPayload,
   CountryMacroStat,
   CyberThreatArc,
@@ -37,6 +45,7 @@ import { useGlobeStore } from '@/store/useGlobeStore';
 
 interface MercatorMap2DProps {
   countries: CountryMacroStat[];
+  cities?: CityInfo[];
   earthquakes: EarthquakeEvent[];
   eonetEvents: EonetEvent[];
   flights: FlightTrack[];
@@ -89,6 +98,7 @@ function centeredView(cx: number, cy: number, k: number): ViewTransform {
 
 export default function MercatorMap2D({
   countries,
+  cities = [],
   earthquakes,
   eonetEvents,
   flights,
@@ -318,6 +328,34 @@ export default function MercatorMap2D({
 
   const toXY = (lat: number, lng: number) => projection([lng, lat]) ?? [-100, -100];
   const invK = 1 / view.k;
+
+  // LOD city layer: invert the four viewport corners through the projection to
+  // get a lat/lng bounding box, then filter by zoom tier.
+  const cityTier: CityLodTier = cityLodTierForZoom(view.k);
+  const visibleCities = useMemo(() => {
+    if (cities.length === 0) return [];
+    let bounds: LatLngBounds | null = null;
+    const corners: Array<[number, number]> = [
+      [0, 0],
+      [WIDTH, 0],
+      [0, HEIGHT],
+      [WIDTH, HEIGHT],
+    ];
+    const pts = corners.map(([px, py]) =>
+      projection.invert?.([(px - view.x) / view.k, (py - view.y) / view.k])
+    );
+    if (pts.every((p): p is [number, number] => Array.isArray(p))) {
+      const lats = pts.map((p) => p[1]);
+      const lngs = pts.map((p) => p[0]);
+      bounds = {
+        minLat: Math.max(-85, Math.min(...lats)),
+        maxLat: Math.min(85, Math.max(...lats)),
+        minLng: Math.min(...lngs),
+        maxLng: Math.max(...lngs),
+      };
+    }
+    return selectCitiesInBounds(cities, cityTier, bounds);
+  }, [cities, cityTier, view, projection]);
 
   const earthquakeCap = Math.max(10, Math.round(120 * layerDensity));
 
@@ -668,6 +706,47 @@ export default function MercatorMap2D({
                   />
                 );
               })}
+
+            {/* Cities — LOD-filtered by zoom tier + viewport bounds */}
+            {visibleCities.map((c) => {
+              const [x, y] = toXY(c.lat, c.lng);
+              const r = (cityTier === 'far' ? 2.4 : cityTier === 'mid' ? 3 : 3.6) * invK * (c.isCapital ? 1.5 : 1);
+              const showLabel =
+                cityTier === 'near' && (c.isCapital || c.rank <= 10);
+              return (
+                <g key={`city-${c.id}`}>
+                  <circle
+                    cx={x}
+                    cy={y}
+                    r={r}
+                    fill={c.isCapital ? '#fbbf24' : '#38bdf8'}
+                    fillOpacity={0.9}
+                    stroke="#030712"
+                    strokeWidth={0.8 * invK}
+                    className="cursor-pointer"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      selectEntity({ type: 'city', data: c });
+                      flyTo({ lat: c.lat, lng: c.lng, altitude: 0.4 });
+                    }}
+                  >
+                    <title>{`${c.name} • Nüfus: ${formatCityPopulation(c.population)}`}</title>
+                  </circle>
+                  {showLabel && (
+                    <text
+                      x={x + r + 2 * invK}
+                      y={y + 3 * invK}
+                      fontSize={10 * invK}
+                      fill={c.isCapital ? '#fde68a' : '#bae6fd'}
+                      fontWeight={600}
+                      style={{ pointerEvents: 'none', userSelect: 'none' }}
+                    >
+                      {c.name}
+                    </text>
+                  )}
+                </g>
+              );
+            })}
 
             {/* Webcams — canlı yüklenen kamera listesi */}
             {layers.webcams &&

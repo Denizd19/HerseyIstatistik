@@ -1,9 +1,11 @@
 import type { AdsbProviderId } from '@/lib/adsbProviders';
+import { nextReconnectDelayMs } from '@/lib/liveRefresh';
 import type { FlightEnrichmentData, FlightTrack, LayerSourceMode } from './types';
 
 const MAX_FLIGHTS = 10_500;
 
 export type StreamConnectionStatus = 'live' | 'reconnecting' | 'fallback';
+export type StreamTransport = 'sse' | 'poll' | 'ws' | 'none';
 
 export interface FlightBatch {
   source: LayerSourceMode;
@@ -57,19 +59,26 @@ export async function fetchFlightEnrichment(
  */
 export function subscribeToFlights(
   onBatch: (batch: FlightBatch) => void,
-  onStatusChange?: (status: StreamConnectionStatus) => void
+  onStatusChange?: (status: StreamConnectionStatus) => void,
+  onTransportChange?: (transport: StreamTransport) => void
 ): () => void {
   let closed = false;
   let ws: WebSocket | null = null;
   let es: EventSource | null = null;
   let pollTimer: ReturnType<typeof setInterval> | null = null;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
+  let sseRetryTimer: ReturnType<typeof setTimeout> | null = null;
   let wsAttempt = 0;
+  let sseAttempt = 0;
 
   const wsUrl = process.env.NEXT_PUBLIC_FLIGHT_WS_URL;
 
   const emitStatus = (st: StreamConnectionStatus) => {
     if (!closed) onStatusChange?.(st);
+  };
+
+  const emitTransport = (t: StreamTransport) => {
+    if (!closed) onTransportChange?.(t);
   };
 
   const deliver = (payload: FlightBatch) => {
@@ -83,6 +92,7 @@ export function subscribeToFlights(
     if (closed) return;
     try {
       const batch = await fetchFlightsRest();
+      emitTransport('poll');
       deliver(batch);
     } catch {
       emitStatus('reconnecting');
@@ -93,18 +103,23 @@ export function subscribeToFlights(
     if (closed || pollTimer) return;
     void pollGlobal();
     pollTimer = setInterval(() => {
-      void pollGlobal();
-    }, 50_000);
+      if (document.visibilityState !== 'hidden') void pollGlobal();
+    }, 15_000);
   };
 
-  const connectSse = () => {
+  const connectSseOnce = () => {
     if (closed || typeof EventSource === 'undefined') {
       startPolling();
       return;
     }
     try {
       es = new EventSource('/api/flights/stream');
+      es.onopen = () => {
+        sseAttempt = 0;
+        emitTransport('sse');
+      };
       es.addEventListener('flights', (evt) => {
+        sseAttempt = 0;
         try {
           const payload = JSON.parse(String((evt as MessageEvent).data)) as FlightBatch;
           if (payload.items && payload.items.length > 0) {
@@ -115,11 +130,25 @@ export function subscribeToFlights(
         }
       });
       es.onerror = () => {
-        if (!closed) emitStatus('reconnecting');
+        if (closed) return;
+        emitStatus('reconnecting');
+        try {
+          es?.close();
+        } catch {
+          // ignore close errors
+        }
+        es = null;
+        sseAttempt += 1;
+        const delay = nextReconnectDelayMs(sseAttempt);
+        sseRetryTimer = setTimeout(connectSseOnce, delay);
       };
     } catch {
       // Fall back silently to REST polling
     }
+  };
+
+  const connectSse = () => {
+    connectSseOnce();
     startPolling();
   };
 
@@ -132,6 +161,7 @@ export function subscribeToFlights(
       ws = new WebSocket(wsUrl);
       ws.onopen = () => {
         wsAttempt = 0;
+        emitTransport('ws');
         emitStatus('live');
       };
       ws.onmessage = (evt) => {
@@ -164,6 +194,7 @@ export function subscribeToFlights(
     closed = true;
     if (pollTimer) clearInterval(pollTimer);
     if (retryTimer) clearTimeout(retryTimer);
+    if (sseRetryTimer) clearTimeout(sseRetryTimer);
     ws?.close();
     es?.close();
   };

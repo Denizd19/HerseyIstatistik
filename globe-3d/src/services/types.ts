@@ -490,8 +490,61 @@ export interface EpidemicDiseasePayload {
   hotspots: EpidemicOutbreakHotspot[];
 }
 
+/** Compact global city record (GeoNames cities15000-derived catalog). */
+export interface CityInfo {
+  /** GeoNames geonameid (stable deep-link id) */
+  id: string;
+  name: string;
+  asciiName: string;
+  countryIso2: string;
+  countryIso3: string;
+  countryName: string;
+  /** Admin-1 (il/eyalet/bölge) display name, null when unknown */
+  admin1: string | null;
+  lat: number;
+  lng: number;
+  population: number;
+  timezone: string;
+  isCapital: boolean;
+  /** 1 = largest city of its country */
+  rank: number;
+}
+
+/** Aggregated live detail payload returned by GET /api/cities/detail. */
+export interface CityDetailPayload {
+  city: CityInfo;
+  elevationM: number | null;
+  /** Local wall-clock time at fetch moment, e.g. "14:32:07" */
+  localTime: string | null;
+  weather: PointWeatherData | null;
+  nearby: {
+    flightCount: number;
+    flights: Array<{
+      id: string;
+      callsign: string;
+      lat: number;
+      lng: number;
+      altitudeM: number;
+      velocityMs: number;
+      headingDeg: number;
+      distanceKm: number;
+    }>;
+    earthquakes: EarthquakeEvent[];
+    cameras: LiveWebcamItem[];
+    news: GeopoliticalNewsItem[];
+  };
+  wikipedia: {
+    title: string;
+    extract: string;
+    thumbnailUrl: string | null;
+  } | null;
+  source: LayerSourceMode;
+  updatedAt: number;
+}
+
 export type SelectedEntity =
   | { type: 'country'; data: CountryMacroStat }
+  | { type: 'city'; data: CityInfo }
   | { type: 'earthquake'; data: EarthquakeEvent }
   | { type: 'eonet'; data: EonetEvent }
   | { type: 'forest'; data: ForestHotspot }

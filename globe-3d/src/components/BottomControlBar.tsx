@@ -79,6 +79,7 @@ export default function BottomControlBar({
         camera,
         layers,
         countryIso3: selectedEntity?.type === 'country' ? selectedEntity.data.iso3 : null,
+        cityId: selectedEntity?.type === 'city' ? selectedEntity.data.id : null,
         compareIso3: compareCountryIso3,
         tab: activeDrawerTab,
         camId: activeWebcam?.id ?? null,

@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import type Hls from 'hls.js';
+import { formatSyncAge } from '@/lib/liveRefresh';
 import type { LiveWebcamItem } from '@/services/types';
 import { PUBLIC_WEBCAMS } from '@/services/webcamService';
 import { useGlobeStore } from '@/store/useGlobeStore';
@@ -19,7 +20,8 @@ import { useGlobeStore } from '@/store/useGlobeStore';
 type PlayerState = 'loading' | 'playing' | 'fallback_still' | 'error';
 
 const LOAD_TIMEOUT_MS = 10_000;
-const STILL_REFRESH_SEC = 15;
+const STILL_REFRESH_SEC = 6;
+const HLS_STALL_MS = 8_000;
 
 interface WebcamPreviewModalProps {
   cameras?: LiveWebcamItem[];
@@ -39,6 +41,17 @@ export default function WebcamPreviewModal({
   const [retryKey, setRetryKey] = useState(0);
   const [stillTick, setStillTick] = useState(() => Date.now());
   const [countdown, setCountdown] = useState(STILL_REFRESH_SEC);
+  const [nowTs, setNowTs] = useState(() => Date.now());
+  const [displayedFrame, setDisplayedFrame] = useState<{
+    camId: string;
+    url: string;
+    loadedAt: number;
+  } | null>(null);
+  const [frameFailed, setFrameFailed] = useState(false);
+  const playerStateRef = useRef<PlayerState>('loading');
+  playerStateRef.current = playerState;
+  const displayedFrameRef = useRef(displayedFrame);
+  displayedFrameRef.current = displayedFrame;
 
   const [pos, setPos] = useState({ x: 24, y: 120 });
   const dragRef = useRef<{ active: boolean; dx: number; dy: number }>({
@@ -65,6 +78,7 @@ export default function WebcamPreviewModal({
 
     setCountdown(STILL_REFRESH_SEC);
     const timer = setInterval(() => {
+      setNowTs(Date.now());
       setCountdown((prev) => {
         if (prev <= 1) {
           setStillTick(Date.now());
@@ -75,6 +89,90 @@ export default function WebcamPreviewModal({
     }, 1000);
     return () => clearInterval(timer);
   }, [activeWebcam, playerState]);
+
+  // Still-frame pipeline: preload the next frame into memory with `new Image()`
+  // and only swap it in once decoded — zero white flicker between refreshes.
+  const isFallbackStill = playerState === 'fallback_still';
+  useEffect(() => {
+    if (!activeWebcam) return;
+    const isStillMode = activeWebcam.streamType === 'still' || isFallbackStill;
+    if (!isStillMode) return;
+
+    let cancelled = false;
+    const url = `/api/cameras/frame?id=${encodeURIComponent(activeWebcam.id)}&t=${stillTick}`;
+    const img = new Image();
+    img.onload = () => {
+      if (cancelled) return;
+      setDisplayedFrame({ camId: activeWebcam.id, url, loadedAt: Date.now() });
+      setFrameFailed(false);
+      if (activeWebcam.streamType === 'still') setPlayerState('playing');
+    };
+    img.onerror = () => {
+      // Keep the previous frame on screen; the next tick retries automatically.
+      if (cancelled) return;
+      setFrameFailed(true);
+      const hasFrame = displayedFrameRef.current?.camId === activeWebcam.id;
+      if (activeWebcam.streamType === 'still' && !hasFrame) {
+        setPlayerState('error');
+        setErrorMsg(
+          'Kamera görüntüsü şu an erişilemiyor (UNAVAILABLE). Operatör kaynağından kontrol edebilirsiniz.'
+        );
+      }
+    };
+    img.src = url;
+    return () => {
+      cancelled = true;
+    };
+  }, [activeWebcam, isFallbackStill, stillTick, retryKey]);
+
+  // HLS stall watchdog: if currentTime freezes while playing, nudge the player
+  // and escalate to a full stream reload after repeated stalls.
+  useEffect(() => {
+    if (
+      !activeWebcam ||
+      activeWebcam.streamType !== 'hls' ||
+      playerState !== 'playing'
+    ) {
+      return;
+    }
+    const video = videoRef.current;
+    if (!video) return;
+
+    let lastTime = video.currentTime;
+    let lastAdvanceAt = Date.now();
+    let stallCount = 0;
+    const iv = setInterval(() => {
+      if (video.paused || video.ended || video.seeking) return;
+      if (video.currentTime !== lastTime) {
+        lastTime = video.currentTime;
+        lastAdvanceAt = Date.now();
+        stallCount = 0;
+        return;
+      }
+      if (Date.now() - lastAdvanceAt < HLS_STALL_MS) return;
+      lastAdvanceAt = Date.now();
+      stallCount += 1;
+      const hls = hlsRef.current;
+      if (hls) {
+        try {
+          hls.startLoad();
+        } catch {
+          // ignore
+        }
+        try {
+          hls.recoverMediaError();
+        } catch {
+          // ignore
+        }
+      }
+      void video.play().catch(() => {});
+      if (stallCount >= 3) {
+        stallCount = 0;
+        setRetryKey((k) => k + 1);
+      }
+    }, 2000);
+    return () => clearInterval(iv);
+  }, [activeWebcam, playerState, retryKey]);
 
   // HLS video loader (only when streamType === 'hls')
   useEffect(() => {
@@ -236,7 +334,13 @@ export default function WebcamPreviewModal({
       ? `ANLIK KARE (${countdown}s)`
       : '24/7 ŞEHİR';
 
-  const frameProxyUrl = `/api/cameras/frame?id=${encodeURIComponent(activeWebcam.id)}&t=${stillTick}`;
+  const currentFrame =
+    displayedFrame && displayedFrame.camId === activeWebcam.id
+      ? displayedFrame
+      : null;
+  const frameAgeSec = currentFrame
+    ? Math.max(0, (nowTs - currentFrame.loadedAt) / 1000)
+    : null;
 
   return (
     <div
@@ -260,9 +364,13 @@ export default function WebcamPreviewModal({
         </div>
         <button
           type="button"
-          onClick={closeWebcam}
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            closeWebcam();
+          }}
           aria-label="Canlı kamerayı kapat"
-          className="rounded-lg p-1 text-slate-400 hover:bg-white/10 hover:text-white"
+          className="relative z-10 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-white/10 hover:text-white"
         >
           <X className="h-4 w-4" />
         </button>
@@ -282,21 +390,27 @@ export default function WebcamPreviewModal({
 
         {isStillVisible && playerState !== 'error' && (
           <>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={frameProxyUrl}
-              alt={activeWebcam.title}
-              onLoad={() => {
-                if (activeWebcam.streamType === 'still') setPlayerState('playing');
-              }}
-              onError={() => {
-                setPlayerState('error');
-                setErrorMsg(
-                  'Kamera görüntüsü şu an erişilemiyor (UNAVAILABLE). Operatör kaynağından kontrol edebilirsiniz.'
-                );
-              }}
-              className="h-full w-full object-cover"
-            />
+            {currentFrame ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={currentFrame.url}
+                alt={activeWebcam.title}
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <div className="absolute inset-0 flex items-center justify-center bg-[#030712]/60">
+                {frameFailed ? (
+                  <span className="text-[10px] text-amber-300">Kare yenileniyor…</span>
+                ) : (
+                  <Loader2 className="h-5 w-5 animate-spin text-cyan-400" />
+                )}
+              </div>
+            )}
+            {frameAgeSec != null && (
+              <div className="absolute left-2 top-2 rounded-lg bg-black/70 px-2 py-1 font-mono text-[10px] text-emerald-200">
+                Son kare: {formatSyncAge(frameAgeSec)}
+              </div>
+            )}
             <button
               type="button"
               onClick={() => {

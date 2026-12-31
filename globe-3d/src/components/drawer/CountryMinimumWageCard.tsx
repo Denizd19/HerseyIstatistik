@@ -2,16 +2,8 @@
 
 import React, { useEffect, useState } from 'react';
 import ProvenanceBadge from '@/components/ProvenanceBadge';
+import { getSharedFxUsd, type FxApiResponse } from '@/lib/fxClient';
 import { getCountryMinimumWage } from '@/services/minimumWageService';
-
-interface FxApiResponse {
-  source: 'live' | 'cache' | 'unavailable';
-  sourceName: string;
-  updatedAt: number;
-  base: string;
-  date: string | null;
-  rates: Record<string, number> | null;
-}
 
 interface CountryMinimumWageCardProps {
   iso3: string;
@@ -19,34 +11,9 @@ interface CountryMinimumWageCardProps {
 
 const FMT = new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 2 });
 
-// Module-level 10-minute shared FX cache so switching countries fires /api/fx only once
-let fxCache: { data: FxApiResponse; expiresAt: number } | null = null;
-let fxInFlight: Promise<FxApiResponse | null> | null = null;
-
-function getSharedFxUsd(): Promise<FxApiResponse | null> {
-  if (fxCache && fxCache.expiresAt > Date.now()) {
-    return Promise.resolve(fxCache.data);
-  }
-  if (fxInFlight) return fxInFlight;
-
-  fxInFlight = fetch('/api/fx?base=USD')
-    .then((r) => r.json() as Promise<FxApiResponse>)
-    .then((data) => {
-      fxCache = { data, expiresAt: Date.now() + 10 * 60_000 };
-      return data;
-    })
-    .catch(() => null)
-    .finally(() => {
-      fxInFlight = null;
-    });
-  return fxInFlight;
-}
-
 export default function CountryMinimumWageCard({ iso3 }: CountryMinimumWageCardProps) {
   const rec = getCountryMinimumWage(iso3);
-  const [fx, setFx] = useState<FxApiResponse | null>(() =>
-    fxCache && fxCache.expiresAt > Date.now() ? fxCache.data : null
-  );
+  const [fx, setFx] = useState<FxApiResponse | null>(null);
 
   useEffect(() => {
     let cancelled = false;

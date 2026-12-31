@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
-import { fetchJsonWithTimeout, getCached, setCached } from '@/lib/serverCache';
-import type { EonetEvent } from '@/services/types';
+import { fetchJsonWithTimeout, swrFetch } from '@/lib/serverCache';
+import type { EonetEvent, LayerSourceMode } from '@/services/types';
 
 export const dynamic = 'force-dynamic';
 
@@ -92,21 +92,13 @@ function mapCategory(rawId?: string): {
   }
 }
 
-export async function GET() {
-  const cacheKey = 'nasa:eonet:open';
-  const cached = getCached<EonetEvent[]>(cacheKey);
-  if (cached) {
-    return NextResponse.json({
-      source: 'cache',
-      updatedAt: cached.cachedAt,
-      items: cached.data,
-    });
-  }
+const EONET_TTL_MS = 8 * 60_000;
 
+async function fetchEonetItems(): Promise<{ items: EonetEvent[]; freshSource: 'live' | 'fallback' }> {
   try {
     const raw = await fetchJsonWithTimeout<EonetGeoJson>(
       'https://eonet.gsfc.nasa.gov/api/v3/events/geojson?status=open&limit=55',
-      6500
+      4000
     );
 
     const items: EonetEvent[] = [];
@@ -133,18 +125,23 @@ export async function GET() {
     }
 
     if (items.length === 0) throw new Error('Empty EONET feed');
-    setCached(cacheKey, items, 10 * 60_000);
-
-    return NextResponse.json({
-      source: 'live',
-      updatedAt: Date.now(),
-      items,
-    });
+    return { items, freshSource: 'live' };
   } catch {
-    return NextResponse.json({
-      source: 'fallback',
-      updatedAt: Date.now(),
-      items: FALLBACK_EONET,
-    });
+    return { items: FALLBACK_EONET, freshSource: 'fallback' };
   }
+}
+
+export async function GET() {
+  const cacheKey = 'nasa:eonet:open';
+  const result = await swrFetch(cacheKey, EONET_TTL_MS, fetchEonetItems, 30 * 60_000);
+  const source: LayerSourceMode = result.fromCache ? 'cache' : result.data.freshSource;
+
+  return NextResponse.json(
+    {
+      source,
+      updatedAt: result.cachedAt,
+      items: result.data.items,
+    },
+    { headers: { 'Cache-Control': `public, s-maxage=${EONET_TTL_MS / 1000}, stale-while-revalidate=240` } }
+  );
 }

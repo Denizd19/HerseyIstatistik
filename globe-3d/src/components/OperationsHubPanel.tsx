@@ -173,9 +173,13 @@ export default function OperationsHubPanel({
         </div>
         <button
           type="button"
-          onClick={onClose}
+          onClick={(e) => {
+            e.stopPropagation();
+            onClose();
+          }}
+          onPointerDown={(e) => e.stopPropagation()}
           aria-label="Operasyon merkezini kapat"
-          className="rounded-lg border border-white/10 bg-white/5 p-1 text-slate-300 hover:text-white"
+          className="relative z-10 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-slate-300 hover:text-white"
         >
           <X className="h-4 w-4" />
         </button>

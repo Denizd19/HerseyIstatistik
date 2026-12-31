@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { FALLBACK_COUNTRIES } from '@/lib/fallbackData';
 import { COUNTRY_NAMES_TR, ISO3_TO_NUM } from '@/lib/isoCountries';
-import { fetchJsonWithTimeout, getCached, setCached } from '@/lib/serverCache';
+import { cachedJsonResponse, fetchJsonWithTimeout, swrFetch } from '@/lib/serverCache';
 import type { CountryMacroStat, CountryYearlyStat } from '@/services/types';
 
 export const dynamic = 'force-dynamic';
@@ -57,17 +57,9 @@ function wbUrl(indicator: string, dateRange: string): string {
   return `https://api.worldbank.org/v2/country/all/indicator/${indicator}?date=${dateRange}&format=json&per_page=20000`;
 }
 
-export async function GET() {
-  const cacheKey = 'wb:population-bundle:v3';
-  const cached = getCached<PopulationPayload>(cacheKey);
-  if (cached) {
-    return NextResponse.json({
-      source: 'cache',
-      updatedAt: cached.cachedAt,
-      ...cached.data,
-    });
-  }
+const POP_TTL_MS = 30 * 60_000;
 
+async function fetchPopulationPayload(): Promise<{ payload: PopulationPayload; freshSource: 'live' | 'fallback' }> {
   try {
     const [regRes, popRes, brRes, drRes, leRes, gdpRes, infRes, whoRes] = await Promise.all([
       fetchJsonWithTimeout<unknown>('https://api.worldbank.org/v2/country?format=json&per_page=350', 6000),
@@ -184,18 +176,26 @@ export async function GET() {
       },
     };
 
-    setCached(cacheKey, payload, 12 * 60 * 60 * 1000);
-    return NextResponse.json({
-      source: 'live',
-      updatedAt: Date.now(),
-      ...payload,
-    });
+    return { payload, freshSource: 'live' as const };
   } catch {
-    return NextResponse.json({
-      source: 'fallback',
-      updatedAt: Date.now(),
-      countries: FALLBACK_COUNTRIES,
-      world: DEFAULT_WORLD,
-    });
+    return {
+      payload: { countries: FALLBACK_COUNTRIES, world: DEFAULT_WORLD },
+      freshSource: 'fallback' as const,
+    };
   }
+}
+
+export async function GET() {
+  const result = await swrFetch('wb:population-bundle:v3', POP_TTL_MS, fetchPopulationPayload, 6 * 60 * 60_000);
+  // ~880KB payload: memoize the serialized body per cache entry so warm hits
+  // skip JSON.stringify entirely (<5ms instead of ~600ms).
+  return cachedJsonResponse(
+    `pop:json:${result.cachedAt}:${result.fromCache ? 'c' : 'f'}`,
+    {
+      source: result.fromCache ? 'cache' : result.data.freshSource,
+      updatedAt: result.cachedAt,
+      ...result.data.payload,
+    },
+    { headers: { 'Cache-Control': `public, s-maxage=${POP_TTL_MS / 1000}, stale-while-revalidate=1800` } }
+  );
 }

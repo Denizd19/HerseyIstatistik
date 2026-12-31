@@ -133,9 +133,14 @@ export default function FlightTelemetryCard({
         </div>
         <button
           type="button"
-          onClick={onClose}
-          className="rounded-lg border border-white/10 bg-white/5 p-1 text-slate-300 hover:bg-white/15 hover:text-white"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            onClose();
+          }}
+          className="relative z-10 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-slate-300 hover:bg-white/15 hover:text-white"
           title="Kartı Kapat"
+          aria-label="Uçuş telemetri kartını kapat"
         >
           <X className="h-3.5 w-3.5" />
         </button>

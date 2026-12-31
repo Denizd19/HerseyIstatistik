@@ -49,6 +49,12 @@ import {
   loadEquirectImageTexture,
 } from '@/layers/weather/tileSphereOverlay';
 import { WindParticlesLayer } from '@/layers/weather/windParticlesLayer';
+import {
+  cityLodTierForAltitude,
+  formatCityPopulation,
+  selectCitiesForLod,
+  visibleCapRadiusDeg,
+} from '@/lib/cityCatalog';
 import { createCinematicEarthMaterial, updateEarthSunUniforms } from '@/lib/earthShaderMaterial';
 import { clusterHtmlMarkers } from '@/lib/proximityCluster';
 import { isPointVisibleFromCamera } from '@/lib/geoMath';
@@ -68,6 +74,7 @@ import { useWeatherStore } from '@/store/useWeatherStore';
 import type {
   AirQualityPoint,
   AuroraForecast,
+  CityInfo,
   ConnectivityPayload,
   CountryMacroStat,
   CyberThreatArc,
@@ -98,6 +105,7 @@ interface GlobeCanvasProps {
   electricityZones: ElectricityZoneStat[];
   aurora: AuroraForecast | null;
   countries: CountryMacroStat[];
+  cities?: CityInfo[];
   flights: FlightTrack[];
   vessels: MaritimeVessel[];
   ports: MaritimePort[];
@@ -111,7 +119,7 @@ interface GlobeCanvasProps {
 }
 
 interface RawHtmlMarker {
-  kind: 'news' | 'webcam' | 'eonet' | 'iss' | 'forest' | 'electricity' | 'epidemic';
+  kind: 'news' | 'webcam' | 'eonet' | 'iss' | 'forest' | 'electricity' | 'epidemic' | 'city';
   id: string;
   lat: number;
   lng: number;
@@ -125,6 +133,7 @@ interface RawHtmlMarker {
   forest?: ForestHotspot;
   electricity?: ElectricityZoneStat;
   epidemicHotspot?: EpidemicOutbreakHotspot;
+  city?: CityInfo;
 }
 
 const EARTH_BUMP_TEX = 'https://unpkg.com/three-globe/example/img/earth-topology.png';
@@ -143,6 +152,7 @@ export default function GlobeCanvas({
   electricityZones,
   aurora,
   countries,
+  cities = [],
   flights,
   vessels,
   ports,
@@ -799,9 +809,21 @@ export default function GlobeCanvas({
     return [...satPaths, ...cablePaths, ...auroraPaths];
   }, [satellites, layers.iss, cables, layers.submarineCables, selectedCableId, aurora, layers.aurora]);
 
+  // LOD-filtered city layer: far=capitals/megacities, mid=viewport top-30,
+  // near=all viewport cities. Recomputed only when camera tier/center changes.
+  const cityTier = cityLodTierForAltitude(camera.altitude);
+  const visibleCities = useMemo(() => {
+    if (cities.length === 0) return [];
+    return selectCitiesForLod(cities, cityTier, {
+      lat: camera.lat,
+      lng: camera.lng,
+      radiusDeg: visibleCapRadiusDeg(camera.altitude),
+    });
+  }, [cities, cityTier, camera.lat, camera.lng, camera.altitude]);
+
   const pointsData = useMemo(() => {
     const pts: Array<{
-      kind: 'eq' | 'flight' | 'vessel' | 'port' | 'cableLanding';
+      kind: 'eq' | 'flight' | 'vessel' | 'port' | 'cableLanding' | 'city';
       id: string;
       lat: number;
       lng: number;
@@ -813,8 +835,22 @@ export default function GlobeCanvas({
       vessel?: MaritimeVessel;
       port?: MaritimePort;
       cable?: SubmarineCable;
+      city?: CityInfo;
       label?: string;
     }> = [];
+
+    for (const c of visibleCities) {
+      pts.push({
+        kind: 'city',
+        id: `city-${c.id}`,
+        lat: c.lat,
+        lng: c.lng,
+        altitude: 0.009,
+        radius: c.isCapital ? 0.5 : c.rank <= 5 ? 0.4 : 0.3,
+        color: c.isCapital ? '#fbbf24' : '#38bdf8',
+        city: c,
+      });
+    }
 
     if (layers.earthquakes) {
       const filtered = earthquakes.filter((e) => e.mag >= minMagnitude);
@@ -881,7 +917,7 @@ export default function GlobeCanvas({
     }
 
     return pts;
-  }, [earthquakes, layers.earthquakes, minMagnitude, layerDensity, vessels, ports, layers.maritime, cables, layers.submarineCables]);
+  }, [earthquakes, layers.earthquakes, minMagnitude, layerDensity, vessels, ports, layers.maritime, cables, layers.submarineCables, visibleCities]);
 
   const htmlMarkers = useMemo(() => {
     const raw: RawHtmlMarker[] = [];
@@ -981,8 +1017,26 @@ export default function GlobeCanvas({
       });
     }
 
+    // Near-tier city name labels (capitals + top-ranked cities only, capped)
+    if (cityTier === 'near') {
+      for (const c of visibleCities
+        .filter((c) => c.isCapital || c.rank <= 10)
+        .slice(0, 40)) {
+        raw.push({
+          kind: 'city',
+          id: `citylbl-${c.id}`,
+          lat: c.lat,
+          lng: c.lng,
+          altitude: 0.055,
+          color: c.isCapital ? '#fbbf24' : '#7dd3fc',
+          label: c.name,
+          city: c,
+        });
+      }
+    }
+
     return clusterHtmlMarkers(raw, camera.altitude);
-  }, [eonetEvents, layers.eonet, layerDensity, forestHotspots, layers.forestWatch, electricityZones, layers.electricity, satellites, layers.iss, news, layers.news, cameras, layers.webcams, camera.altitude, epidemicData, epidemicEnabled]);
+  }, [eonetEvents, layers.eonet, layerDensity, forestHotspots, layers.forestWatch, electricityZones, layers.electricity, satellites, layers.iss, news, layers.news, cameras, layers.webcams, camera.altitude, epidemicData, epidemicEnabled, cityTier, visibleCities]);
 
   const useTilesNow = enableTiledMap && camera.altitude < 0.62;
 
@@ -1331,11 +1385,21 @@ export default function GlobeCanvas({
           if (p.kind === 'cableLanding') {
             return `<div style="padding:5px 8px;border-radius:8px;background:rgba(6,10,20,0.92);border:1px solid ${p.color};font-size:11px;color:#f1f5f9;">${escapeHtml(p.label)}</div>`;
           }
+          if (p.kind === 'city' && p.city) {
+            const c = p.city;
+            return `<div style="padding:6px 10px;border-radius:8px;background:rgba(6,10,20,0.92);border:1px solid ${p.color};font-size:12px;color:#f1f5f9;"><b>🏙 ${escapeHtml(c.name)}</b><div style="font-size:11px;color:#bae6fd;">Nüfus: ${formatCityPopulation(c.population)}</div></div>`;
+          }
           return '';
         }}
         onPointClick={(d: object) => {
           const p = d as (typeof pointsData)[number];
-          if (p.kind === 'eq' && p.eq) {
+          if (p.kind === 'city' && p.city) {
+            selectEntity({ type: 'city', data: p.city });
+            globeRef.current?.pointOfView(
+              { lat: p.city.lat, lng: p.city.lng, altitude: 0.38 },
+              800
+            );
+          } else if (p.kind === 'eq' && p.eq) {
             selectEntity({ type: 'earthquake', data: p.eq });
             globeRef.current?.pointOfView({ lat: p.lat, lng: p.lng, altitude: 0.9 }, 750);
           } else if (p.kind === 'flight' && p.flight) {
@@ -1465,6 +1529,17 @@ export default function GlobeCanvas({
               setSelectedEpidemicIso(h.countryIso3);
               selectEntity({ type: 'epidemicHotspot', data: h });
               globeRef.current?.pointOfView({ lat: h.lat, lng: h.lng, altitude: 1.05 }, 750);
+            };
+          } else if (item.kind === 'city' && item.city) {
+            const c = item.city;
+            el.innerHTML = `<span style="display:inline-block;padding:2px 8px;border-radius:999px;background:rgba(6,10,20,0.88);border:1px solid ${item.color};color:#f8fafc;font-size:10px;font-weight:700;white-space:nowrap;box-shadow:0 0 10px rgba(56,189,248,0.35);">${escapeHtml(c.name)}</span>`;
+            el.onclick = (e) => {
+              e.stopPropagation();
+              selectEntity({ type: 'city', data: c });
+              globeRef.current?.pointOfView(
+                { lat: c.lat, lng: c.lng, altitude: 0.38 },
+                700
+              );
             };
           }
 

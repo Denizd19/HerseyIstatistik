@@ -11,7 +11,7 @@ import {
   classifyNewsTone,
   parseGdeltDate,
 } from '@/lib/newsUtils';
-import { fetchJsonWithTimeout, getCached, setCached } from '@/lib/serverCache';
+import { fetchJsonWithTimeout, swrFetch } from '@/lib/serverCache';
 import type { GeopoliticalNewsItem, LayerSourceMode } from '@/services/types';
 
 export const dynamic = 'force-dynamic';
@@ -64,6 +64,13 @@ const COUNTRY_COORDS: Record<
 
 const BY_ISO2 = new Map(Object.values(COUNTRY_COORDS).map((c) => [c.iso2, c]));
 
+interface NewsPayload {
+  items: GeopoliticalNewsItem[];
+  statusNote?: string;
+  sourceName: string;
+  freshSource: 'live' | 'fallback';
+}
+
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const rawIso3 = searchParams.get('countryIso3')?.trim().toUpperCase() || '';
@@ -77,22 +84,10 @@ export async function GET(request: Request) {
   const scopeKey = rawIso2 || rawIso3 || rawCountryName.toLowerCase() || 'GLOBAL';
   const scopedGeo = rawIso2 ? BY_ISO2.get(rawIso2) : undefined;
   const cacheKey = `news:gdelt:v4:${scopeKey}:${lang}`;
+  const ttlMs = isCountryScoped ? 5 * 60_000 : 8 * 60_000;
 
-  const cached = getCached<{ items: GeopoliticalNewsItem[]; statusNote?: string }>(cacheKey);
-  if (cached) {
-    return NextResponse.json({
-      source: cached.data.items.some((n) => n.simulated)
-        ? ('fallback' as LayerSourceMode)
-        : ('cache' as LayerSourceMode),
-      sourceName: 'GDELT Project Doc API v2',
-      countryIso2: rawIso2 || null,
-      updatedAt: cached.cachedAt,
-      statusNote: cached.data.statusNote,
-      items: cached.data.items,
-    });
-  }
-
-  try {
+  const result = await swrFetch<NewsPayload>(cacheKey, ttlMs, async () => {
+    try {
     let query: string;
     if (isCountryScoped) {
       const fips = rawIso2 ? ISO2_TO_GDELT_FIPS[rawIso2] : undefined;
@@ -155,27 +150,21 @@ export async function GET(request: Request) {
       if (isCountryScoped) {
         // Strictly isolated: NEVER leak another country's fallback news into this country!
         const note = 'Son 24 saatte bu ülke için GDELT canlı haber kaydı bulunamadı.';
-        setCached(cacheKey, { items: [], statusNote: note }, 3 * 60_000);
-        return NextResponse.json({
-          source: 'live' as LayerSourceMode,
-          sourceName: 'GDELT Project Doc API v2',
-          countryIso2: rawIso2 || null,
-          updatedAt: Date.now(),
-          statusNote: note,
+        return {
           items: [],
-        });
+          statusNote: note,
+          sourceName: 'GDELT Project Doc API v2',
+          freshSource: 'live' as const,
+        };
       }
       throw new Error('Too few mapped global GDELT articles');
     }
 
-    setCached(cacheKey, { items: deduped }, isCountryScoped ? 5 * 60_000 : 15 * 60_000);
-    return NextResponse.json({
-      source: 'live' as LayerSourceMode,
-      sourceName: 'GDELT Project Doc API v2',
-      countryIso2: rawIso2 || null,
-      updatedAt: Date.now(),
+    return {
       items: deduped,
-    });
+      sourceName: 'GDELT Project Doc API v2',
+      freshSource: 'live' as const,
+    };
   } catch {
     if (isCountryScoped) {
       // Only return fallback items that genuinely match this country; never copy other countries' news
@@ -192,27 +181,40 @@ export async function GET(request: Request) {
         matchedFallback.length > 0
           ? 'GDELT canlı akışı yanıt vermedi; yalnızca bu ülkeye ait yedek kayıt gösteriliyor.'
           : 'GDELT canlı akışına şu an ulaşılamıyor (kota/ağ zaman aşımı). Başka ülke haberleri karıştırılmadı.';
-      setCached(cacheKey, { items: matchedFallback, statusNote: note }, 2 * 60_000);
-      return NextResponse.json({
-        source: 'fallback' as LayerSourceMode,
-        sourceName: 'GDELT (Yedek / Erişilemedi)',
-        countryIso2: rawIso2 || null,
-        updatedAt: Date.now(),
-        statusNote: note,
+      return {
         items: matchedFallback,
-      });
+        statusNote: note,
+        sourceName: 'GDELT (Yedek / Erişilemedi)',
+        freshSource: 'fallback' as const,
+      };
     }
 
     const globalFallback = deduplicateCountryNews(FALLBACK_NEWS);
     const note = 'GDELT canlı akışına ulaşılamadı; örnek jeopolitik kayıtlar gösteriliyor.';
-    setCached(cacheKey, { items: globalFallback, statusNote: note }, 5 * 60_000);
-    return NextResponse.json({
-      source: 'fallback' as LayerSourceMode,
-      sourceName: 'Örnek Haber Yedeği',
-      countryIso2: null,
-      updatedAt: Date.now(),
-      statusNote: note,
+    return {
       items: globalFallback,
-    });
-  }
+      statusNote: note,
+      sourceName: 'Örnek Haber Yedeği',
+      freshSource: 'fallback' as const,
+    };
+  } });
+
+  const payload = result.data;
+  const source: LayerSourceMode = result.fromCache
+    ? payload.items.some((n) => n.simulated)
+      ? 'fallback'
+      : 'cache'
+    : payload.freshSource;
+
+  return NextResponse.json(
+    {
+      source,
+      sourceName: payload.sourceName,
+      countryIso2: rawIso2 || null,
+      updatedAt: result.cachedAt,
+      statusNote: payload.statusNote,
+      items: payload.items,
+    },
+    { headers: { 'Cache-Control': `public, s-maxage=${Math.floor(ttlMs / 1000)}, stale-while-revalidate=${Math.floor(ttlMs / 250)}` } }
+  );
 }

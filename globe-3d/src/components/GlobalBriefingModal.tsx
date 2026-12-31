@@ -126,8 +126,12 @@ export default function GlobalBriefingModal({
             </button>
             <button
               type="button"
-              onClick={onClose}
-              className="rounded-lg border border-white/10 bg-white/5 p-1.5 text-slate-300 hover:bg-white/10 hover:text-white"
+              onClick={(e) => {
+                e.stopPropagation();
+                onClose();
+              }}
+              onPointerDown={(e) => e.stopPropagation()}
+              className="relative z-10 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-slate-300 hover:bg-white/10 hover:text-white"
               aria-label="Brifingi kapat"
             >
               <X className="h-3.5 w-3.5" />

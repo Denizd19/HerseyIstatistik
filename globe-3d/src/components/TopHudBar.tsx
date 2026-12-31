@@ -8,7 +8,8 @@ import {
   deterministicDemographyEngine,
   type DemographyAnchor,
 } from '@/services/demographyCounterService';
-import type { StreamConnectionStatus } from '@/services/flightService';
+import { formatSyncAge } from '@/lib/liveRefresh';
+import type { StreamConnectionStatus, StreamTransport } from '@/services/flightService';
 import type { AuroraForecast } from '@/services/types';
 import { useGlobeStore } from '@/store/useGlobeStore';
 
@@ -21,6 +22,8 @@ interface TopHudBarProps {
   flightCount: number;
   aurora: AuroraForecast | null;
   streamStatus: StreamConnectionStatus;
+  streamTransport?: StreamTransport;
+  flightProviderName?: string;
   activeTab: TopWorkspaceTab;
   onSelectTab: (tab: TopWorkspaceTab) => void;
   onOpenCommandPalette?: () => void;
@@ -37,6 +40,8 @@ export default function TopHudBar({
   flightCount,
   aurora,
   streamStatus,
+  streamTransport = 'none',
+  flightProviderName = 'OpenSky / ADS-B',
   activeTab,
   onSelectTab,
   onOpenCommandPalette,
@@ -58,6 +63,16 @@ export default function TopHudBar({
   const showDemography = useGlobeStore((s) => s.layers.demography);
   const projectionMode = useGlobeStore((s) => s.projectionMode);
   const setProjectionMode = useGlobeStore((s) => s.setProjectionMode);
+  const livePaused = useGlobeStore((s) => s.livePaused);
+  const lastSyncAt = useGlobeStore((s) => s.lastSyncAt);
+  const toggleLivePaused = useGlobeStore((s) => s.toggleLivePaused);
+  const [syncNow, setSyncNow] = useState(() => Date.now());
+
+  // Re-render the "son senkron" age label every 5s without touching other UI
+  useEffect(() => {
+    const timer = setInterval(() => setSyncNow(Date.now()), 5000);
+    return () => clearInterval(timer);
+  }, []);
 
   const handleProjectionSwitch = (mode: '3d' | '2d') => {
     setProjectionMode(mode);
@@ -112,28 +127,67 @@ export default function TopHudBar({
           </div>
           <div className="flex items-center gap-1.5 text-[10px] text-slate-400">
             <span>Küresel Canlı İstihbarat</span>
-            <span
-              className={`inline-flex items-center gap-1 rounded-full px-1.5 py-px font-mono text-[9px] font-semibold ${streamStatus === 'live'
-                ? 'bg-emerald-500/15 text-emerald-300'
-                : streamStatus === 'reconnecting'
-                  ? 'bg-amber-500/15 text-amber-300'
-                  : 'bg-sky-500/15 text-sky-300'
-                }`}
-            >
-              <span
-                className={`h-1.5 w-1.5 rounded-full ${streamStatus === 'live'
-                  ? 'bg-emerald-400'
-                  : streamStatus === 'reconnecting'
-                    ? 'animate-pulse bg-amber-400'
-                    : 'bg-sky-400'
-                  }`}
-              />
-              {streamStatus === 'live'
-                ? 'Canlı'
-                : streamStatus === 'reconnecting'
-                  ? 'Yeniden Bağlanıyor'
-                  : 'Örnek Veri'}
-            </span>
+            {(() => {
+              const transportLabel =
+                streamTransport === 'sse'
+                  ? 'SSE canlı akış'
+                  : streamTransport === 'ws'
+                    ? 'WebSocket canlı akış'
+                    : streamTransport === 'poll'
+                      ? 'REST yoklama (15s)'
+                      : 'bağlantı bekleniyor';
+              const tooltip = `${livePaused ? 'Duraklatıldı — tıkla devam ettir' : 'Canlı güncellemeleri duraklat'} • Bağlantı: ${transportLabel} • Uçuş kaynağı: ${flightProviderName}`;
+              if (livePaused) {
+                return (
+                  <button
+                    type="button"
+                    onClick={toggleLivePaused}
+                    title={tooltip}
+                    className="pointer-events-auto inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-1.5 py-px font-mono text-[9px] font-semibold text-amber-300 transition hover:bg-amber-500/25"
+                  >
+                    <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
+                    DURAKLATILDI
+                  </button>
+                );
+              }
+              if (streamStatus === 'reconnecting') {
+                return (
+                  <button
+                    type="button"
+                    onClick={toggleLivePaused}
+                    title={tooltip}
+                    className="pointer-events-auto inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-1.5 py-px font-mono text-[9px] font-semibold text-amber-300 transition hover:bg-amber-500/25"
+                  >
+                    <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-400" />
+                    YENİDEN BAĞLANIYOR
+                  </button>
+                );
+              }
+              if (streamStatus === 'fallback') {
+                return (
+                  <button
+                    type="button"
+                    onClick={toggleLivePaused}
+                    title={tooltip}
+                    className="pointer-events-auto inline-flex items-center gap-1 rounded-full bg-sky-500/15 px-1.5 py-px font-mono text-[9px] font-semibold text-sky-300 transition hover:bg-sky-500/25"
+                  >
+                    <span className="h-1.5 w-1.5 rounded-full bg-sky-400" />
+                    ÖNBELLEK
+                  </button>
+                );
+              }
+              return (
+                <button
+                  type="button"
+                  onClick={toggleLivePaused}
+                  title={tooltip}
+                  className="pointer-events-auto inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-1.5 py-px font-mono text-[9px] font-semibold text-emerald-300 transition hover:bg-emerald-500/25"
+                >
+                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
+                  CANLI · {formatSyncAge(Math.max(0, (syncNow - lastSyncAt) / 1000))}
+                </button>
+              );
+            })()}
           </div>
         </div>
       </div>

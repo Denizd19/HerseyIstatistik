@@ -8,6 +8,7 @@ import {
   CalendarDays,
   Flame,
   Globe2,
+  MapPin,
   Plane,
   Search,
   Video,
@@ -15,6 +16,7 @@ import {
 } from 'lucide-react';
 import { searchOmniIndex, type OmniResultKind, type OmniSearchHit } from '@/lib/omniSearch';
 import type {
+  CityInfo,
   CountryMacroStat,
   EarthquakeEvent,
   EonetEvent,
@@ -28,6 +30,7 @@ interface CommandPaletteModalProps {
   open: boolean;
   onClose: () => void;
   countries: CountryMacroStat[];
+  cities?: CityInfo[];
   flights: FlightTrack[];
   cameras: LiveWebcamItem[];
   cables: SubmarineCable[];
@@ -39,6 +42,7 @@ export default function CommandPaletteModal({
   open,
   onClose,
   countries,
+  cities = [],
   flights,
   cameras,
   cables,
@@ -67,10 +71,10 @@ export default function CommandPaletteModal({
     () =>
       searchOmniIndex(
         query,
-        { countries, flights, cameras, earthquakes, eonetEvents, cables },
+        { countries, cities, flights, cameras, earthquakes, eonetEvents, cables },
         16
       ),
-    [query, countries, flights, cameras, earthquakes, eonetEvents, cables]
+    [query, countries, cities, flights, cameras, earthquakes, eonetEvents, cables]
   );
 
   useEffect(() => {
@@ -86,6 +90,10 @@ export default function CommandPaletteModal({
       selectEntity({ type: 'country', data: p.data });
       setActiveDrawerTab('overview');
       flyTo({ lat: p.data.lat, lng: p.data.lng, altitude: 1.25 });
+    } else if (p.kind === 'city') {
+      selectEntity({ type: 'city', data: p.data });
+      setActiveDrawerTab('overview');
+      flyTo({ lat: p.data.lat, lng: p.data.lng, altitude: 0.4 });
     } else if (p.kind === 'flight') {
       setLayerEnabled('flights', true);
       selectEntity({ type: 'flight', data: p.data });
@@ -125,6 +133,7 @@ export default function CommandPaletteModal({
 
   const renderIcon = (kind: OmniResultKind) => {
     if (kind === 'country') return <Globe2 className="h-4 w-4 text-cyan-300" />;
+    if (kind === 'city') return <MapPin className="h-4 w-4 text-sky-300" />;
     if (kind === 'flight') return <Plane className="h-4 w-4 text-sky-300" />;
     if (kind === 'airport') return <Building2 className="h-4 w-4 text-amber-300" />;
     if (kind === 'camera') return <Video className="h-4 w-4 text-rose-400" />;
@@ -173,8 +182,12 @@ export default function CommandPaletteModal({
           />
           <button
             type="button"
-            onClick={onClose}
-            className="rounded-lg p-1 text-slate-400 hover:bg-white/10 hover:text-white"
+            onClick={(e) => {
+              e.stopPropagation();
+              onClose();
+            }}
+            onPointerDown={(e) => e.stopPropagation()}
+            className="relative z-10 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-white/10 hover:text-white"
             aria-label="Komut paletini kapat"
           >
             <X className="h-4 w-4" />

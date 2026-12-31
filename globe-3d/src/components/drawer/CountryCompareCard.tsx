@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeftRight, Crosshair, X } from 'lucide-react';
 import { computeCountryComparisonRows } from '@/lib/countryCompare';
+import { getSharedFxUsdRates } from '@/lib/fxClient';
 import type { ConnectivityPayload, CountryMacroStat } from '@/services/types';
 import { useGlobeStore } from '@/store/useGlobeStore';
 
@@ -11,8 +12,6 @@ interface CountryCompareCardProps {
   countries: CountryMacroStat[];
   connectivityData?: ConnectivityPayload | null;
 }
-
-let sharedRates: Record<string, number> | null = null;
 
 export default function CountryCompareCard({
   primary,
@@ -23,20 +22,14 @@ export default function CountryCompareCard({
   const setCompareIso3 = useGlobeStore((s) => s.setCompareCountryIso3);
   const flyTo = useGlobeStore((s) => s.flyTo);
 
-  const [fxRates, setFxRates] = useState<Record<string, number> | null>(sharedRates);
+  const [fxRates, setFxRates] = useState<Record<string, number> | null>(null);
 
   useEffect(() => {
-    if (!compareIso3 || sharedRates) return;
+    if (!compareIso3) return;
     let cancelled = false;
-    void fetch('/api/fx?base=USD')
-      .then((r) => r.json() as Promise<{ rates?: Record<string, number> | null }>)
-      .then((j) => {
-        if (!cancelled && j.rates) {
-          sharedRates = j.rates;
-          setFxRates(j.rates);
-        }
-      })
-      .catch(() => {});
+    void getSharedFxUsdRates().then((rates) => {
+      if (!cancelled && rates) setFxRates(rates);
+    });
     return () => {
       cancelled = true;
     };
@@ -87,8 +80,12 @@ export default function CountryCompareCard({
         </div>
         <button
           type="button"
-          onClick={() => setCompareIso3(null)}
-          className="rounded p-1 text-slate-400 hover:bg-white/10 hover:text-white"
+          onClick={(e) => {
+            e.stopPropagation();
+            setCompareIso3(null);
+          }}
+          onPointerDown={(e) => e.stopPropagation()}
+          className="relative z-10 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-white/10 hover:text-white"
           aria-label="Kıyaslamayı kapat"
         >
           <X className="h-3.5 w-3.5" />

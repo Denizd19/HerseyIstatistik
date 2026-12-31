@@ -1,7 +1,9 @@
 import { MAJOR_AIRPORTS, type MajorAirport } from '@/data/airports';
+import { searchCities } from '@/lib/cityCatalog';
 import { ISO3_TO_ISO2 } from '@/lib/newsDedupe';
 import { ELECTIONS_2027 } from '@/services/electionsService';
 import type {
+  CityInfo,
   CountryMacroStat,
   EarthquakeEvent,
   EonetEvent,
@@ -12,6 +14,7 @@ import type {
 
 export type OmniResultKind =
   | 'country'
+  | 'city'
   | 'flight'
   | 'airport'
   | 'camera'
@@ -30,6 +33,7 @@ export interface OmniSearchHit {
   lng: number;
   payload:
     | { kind: 'country'; data: CountryMacroStat }
+    | { kind: 'city'; data: CityInfo }
     | { kind: 'flight'; data: FlightTrack }
     | { kind: 'airport'; data: MajorAirport }
     | { kind: 'camera'; data: LiveWebcamItem }
@@ -41,6 +45,7 @@ export interface OmniSearchHit {
 
 export interface OmniSearchSources {
   countries: CountryMacroStat[];
+  cities?: CityInfo[];
   flights: FlightTrack[];
   cameras: LiveWebcamItem[];
   earthquakes: EarthquakeEvent[];
@@ -81,6 +86,22 @@ export function searchOmniIndex(
       });
       countryCount += 1;
       if (countryCount >= (q ? 5 : 3)) break;
+    }
+  }
+
+  // 1b) Cities (accent-tolerant name / asciiName / admin1 / country match)
+  if (q && sources.cities && sources.cities.length > 0) {
+    for (const c of searchCities(query, sources.cities, 6)) {
+      out.push({
+        id: `city-${c.id}`,
+        kind: 'city',
+        title: `${c.name}, ${c.countryName}`,
+        subtitle: `${c.admin1 ? `${c.admin1} • ` : ''}Nüfus: ${c.population.toLocaleString('tr-TR')}${c.isCapital ? ' • Başkent' : ''}`,
+        badge: 'ŞEHİR',
+        lat: c.lat,
+        lng: c.lng,
+        payload: { kind: 'city', data: c },
+      });
     }
   }
 

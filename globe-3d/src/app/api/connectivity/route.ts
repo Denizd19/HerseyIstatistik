@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import referenceRaw from '@/data/connectivity-4g-5g.json';
-import { getCached, setCached } from '@/lib/serverCache';
+import { swrFetch } from '@/lib/serverCache';
 import type {
   ConnectivityCountryStat,
   ConnectivityPayload,
@@ -83,15 +83,7 @@ async function fetchCloudflareRadarForCountry(
   }
 }
 
-export async function GET() {
-  const cached = getCached<ConnectivityPayload>(CACHE_KEY);
-  if (cached) {
-    return NextResponse.json({
-      ...cached.data,
-      source: cached.data.source === 'live' ? ('cache' as LayerSourceMode) : cached.data.source,
-    });
-  }
-
+async function fetchConnectivityPayload(): Promise<ConnectivityPayload> {
   const token = process.env.CLOUDFLARE_RADAR_TOKEN;
   if (token) {
     const results = await Promise.all(
@@ -100,19 +92,17 @@ export async function GET() {
     const liveCount = results.filter(Boolean).length;
     if (liveCount > 0) {
       const merged = REFERENCE_COUNTRIES.map((c, idx) => results[idx] ?? c);
-      const payload: ConnectivityPayload = {
+      return {
         source: 'live',
         sourceName: 'Cloudflare Radar Internet Quality',
         updatedAt: Date.now(),
         statusNote: `${liveCount} ülke Cloudflare Radar canlı hız/gecikme verisiyle güncellendi.`,
         countries: merged,
       };
-      setCached(CACHE_KEY, payload, CACHE_TTL_MS);
-      return NextResponse.json(payload);
     }
   }
 
-  const fallbackPayload: ConnectivityPayload = {
+  return {
     source: 'fallback',
     sourceName: 'Yerel 4.5G/5G Referans Veri Seti (connectivity-4g-5g.json)',
     updatedAt: Date.now(),
@@ -120,6 +110,23 @@ export async function GET() {
       'CLOUDFLARE_RADAR_TOKEN tanımlı değil; yerel 4.5G/5G referans/önbellek katmanı kullanılıyor.',
     countries: REFERENCE_COUNTRIES,
   };
-  setCached(CACHE_KEY, fallbackPayload, 30 * 60_000);
-  return NextResponse.json(fallbackPayload);
+}
+
+export async function GET() {
+  const result = await swrFetch<ConnectivityPayload>(
+    CACHE_KEY,
+    CACHE_TTL_MS,
+    fetchConnectivityPayload,
+    12 * 60 * 60_000
+  );
+  return NextResponse.json(
+    {
+      ...result.data,
+      source:
+        result.fromCache && result.data.source === 'live'
+          ? ('cache' as LayerSourceMode)
+          : result.data.source,
+    },
+    { headers: { 'Cache-Control': `public, s-maxage=${CACHE_TTL_MS / 1000}, stale-while-revalidate=3600` } }
+  );
 }
