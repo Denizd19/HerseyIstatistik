@@ -2,13 +2,19 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { AlertCircle, Loader2, RotateCcw, Sparkles, X } from 'lucide-react';
-import type { AuroraForecast, EarthquakeEvent, EonetEvent } from '@/services/types';
+import type {
+  AuroraForecast,
+  CyberThreatArc,
+  EarthquakeEvent,
+  EonetEvent,
+} from '@/services/types';
 
 interface GlobalBriefingModalProps {
   open: boolean;
   onClose: () => void;
   earthquakes: EarthquakeEvent[];
   eonetEvents: EonetEvent[];
+  cyberThreats?: CyberThreatArc[];
   flightCount: number;
   aurora: AuroraForecast | null;
 }
@@ -25,6 +31,7 @@ export default function GlobalBriefingModal({
   onClose,
   earthquakes,
   eonetEvents,
+  cyberThreats = [],
   flightCount,
   aurora,
 }: GlobalBriefingModalProps) {
@@ -36,6 +43,7 @@ export default function GlobalBriefingModal({
     setLoading(true);
     setError(null);
 
+    const majorQuakes = earthquakes.filter((q) => q.mag >= 5);
     const topQuakes = [...earthquakes]
       .sort((a, b) => b.mag - a.mag)
       .slice(0, 4)
@@ -45,21 +53,23 @@ export default function GlobalBriefingModal({
       .slice(0, 4)
       .map((e) => `${e.categoryLabelTr}: ${e.title}`)
       .join('; ');
+    const critCyber = cyberThreats.filter((c) => c.severity === 'critical').length;
 
     const summaryPrompt = [
       `Anlık Küresel Durum Özeti Talebi (${new Date().toISOString().slice(0, 16)} UTC):`,
-      `- Son 24 saatte ${earthquakes.length} deprem kaydedildi. En büyükleri: ${topQuakes || 'Kayıt yok'}.`,
+      `- Son 24 saatte ${earthquakes.length} deprem (${majorQuakes.length} adet M5+). En büyükleri: ${topQuakes || 'Kayıt yok'}.`,
       `- NASA EONET aktif doğal olay sayısı: ${eonetEvents.length}. Öne çıkanlar: ${topEvents || 'Kayıt yok'}.`,
       `- NOAA Uzay Havası: Kp ${aurora ? aurora.kpIndex.toFixed(1) : 'bilinmiyor'} (${aurora?.stormLevelTr ?? 'veri yok'}).`,
       `- Küresel izlenen aktif uçuş sayısı: ${flightCount.toLocaleString('tr-TR')}.`,
-      `Bu anlık verilerden kısa bir küresel risk ve durum brifingi üret.`,
+      `- İnternet & siber anomali kayıtları: ${cyberThreats.length} aktif akış (${critCyber} kritik seviye).`,
+      `Bu anlık verilerden kısa, maddeli bir Türkçe yönetici brifingi üret.`,
     ].join('\n');
 
     try {
       const res = await fetch('/api/ai/analyze', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: summaryPrompt }),
+        body: JSON.stringify({ text: summaryPrompt, allowFallback: true }),
       });
       const json = (await res.json()) as Partial<BriefingResult> & { error?: string };
       if (!res.ok || !json.result) {
@@ -72,7 +82,7 @@ export default function GlobalBriefingModal({
     } finally {
       setLoading(false);
     }
-  }, [earthquakes, eonetEvents, flightCount, aurora]);
+  }, [earthquakes, eonetEvents, cyberThreats, flightCount, aurora]);
 
   useEffect(() => {
     if (open && !data && !loading) {
@@ -100,7 +110,7 @@ export default function GlobalBriefingModal({
             <div>
               <h2 className="text-sm font-bold text-white">Anlık Küresel Durum Brifingi</h2>
               <p className="text-[10px] text-slate-400">
-                USGS + NASA EONET + NOAA Kp + ADS-B canlı telemetri özeti
+                USGS + NASA EONET + NOAA Kp + ADS-B + Siber telemetri özeti
               </p>
             </div>
           </div>
@@ -160,7 +170,7 @@ export default function GlobalBriefingModal({
                       : 'border-amber-400/40 bg-amber-500/15 text-amber-200'
                   }`}
                 >
-                  {data.mode === 'LIVE' ? 'CANLI AI' : 'YEREL ANALİZ'}
+                  {data.mode === 'LIVE' ? 'LIVE AI' : 'MODEL / KURAL TABANLI'}
                 </span>
               </div>
               <pre className="whitespace-pre-wrap font-sans text-xs leading-relaxed text-slate-100">

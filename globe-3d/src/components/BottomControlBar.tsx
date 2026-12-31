@@ -18,6 +18,7 @@ import {
   Sun,
   Sunset,
 } from 'lucide-react';
+import { serializeSceneDeepLink } from '@/lib/deepLink';
 import type { GlobeLightingMode } from '@/services/types';
 import { PROJECTION_PREF_KEY } from './LandingModePicker';
 import { useGlobeStore } from '@/store/useGlobeStore';
@@ -44,6 +45,7 @@ export default function BottomControlBar({
   const camera = useGlobeStore((s) => s.camera);
   const layers = useGlobeStore((s) => s.layers);
   const selectedEntity = useGlobeStore((s) => s.selectedEntity);
+  const compareCountryIso3 = useGlobeStore((s) => s.compareCountryIso3);
   const activeDrawerTab = useGlobeStore((s) => s.activeDrawerTab);
   const activeWebcam = useGlobeStore((s) => s.activeWebcam);
 
@@ -69,34 +71,26 @@ export default function BottomControlBar({
   };
 
   const handleShare = async () => {
-    const activeLayers = Object.entries(layers)
-      .filter(([, on]) => on)
-      .map(([k]) => k)
-      .join(',');
     const url = new URL(window.location.href);
-    url.searchParams.set('mode', projectionMode);
-    url.searchParams.set('year', String(selectedYear));
-    url.searchParams.set('lat', camera.lat.toFixed(2));
-    url.searchParams.set('lng', camera.lng.toFixed(2));
-    url.searchParams.set('altitude', camera.altitude.toFixed(2));
-    url.searchParams.set('layers', activeLayers);
-    if (selectedEntity?.type === 'country') {
-      url.searchParams.set('country', selectedEntity.data.iso3);
-      url.searchParams.set('tab', activeDrawerTab);
-    } else {
-      url.searchParams.delete('country');
-      url.searchParams.delete('tab');
-    }
-    if (activeWebcam) {
-      url.searchParams.set('cam', activeWebcam.id);
-    } else {
-      url.searchParams.delete('cam');
-    }
+    const params = serializeSceneDeepLink(
+      {
+        mode: projectionMode,
+        year: selectedYear,
+        camera,
+        layers,
+        countryIso3: selectedEntity?.type === 'country' ? selectedEntity.data.iso3 : null,
+        compareIso3: compareCountryIso3,
+        tab: activeDrawerTab,
+        camId: activeWebcam?.id ?? null,
+      },
+      url.searchParams
+    );
+    url.search = params.toString();
 
     try {
       await navigator.clipboard.writeText(url.toString());
       setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      setTimeout(() => setCopied(false), 2400);
     } catch {
       window.history.replaceState(null, '', url.toString());
     }
@@ -283,7 +277,7 @@ export default function BottomControlBar({
           {copied ? (
             <>
               <Check className="h-3.5 w-3.5 text-emerald-400" />
-              <span className="text-emerald-300">Kopyalandı</span>
+              <span className="text-emerald-300">Sahne bağlantısı kopyalandı</span>
             </>
           ) : (
             <>

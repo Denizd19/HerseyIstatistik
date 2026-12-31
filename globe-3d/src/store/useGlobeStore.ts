@@ -66,11 +66,14 @@ export interface GlobeStoreState {
   camera: CameraState;
   flyTarget: CameraState | null;
   selectedEntity: SelectedEntity | null;
+  compareCountryIso3: string | null;
   activeDrawerTab: DrawerTabId;
   activeWebcam: LiveWebcamItem | null;
   sourceStatus: Record<TrackedSourceKey, LayerSourceMode>;
-  setActiveDrawerTab: (tab: DrawerTabId) => void;
   toggleLayer: (id: LayerId) => void;
+  setLayerEnabled: (id: LayerId, enabled: boolean) => void;
+  setCompareCountryIso3: (iso3: string | null) => void;
+  setActiveDrawerTab: (tab: DrawerTabId) => void;
   setProjectionMode: (mode: ProjectionMode) => void;
   toggleProjectionMode: () => void;
   setPopulationMetric: (metric: PopulationMetric) => void;
@@ -154,6 +157,7 @@ export const useGlobeStore = create<GlobeStoreState>((set) => ({
   camera: DEFAULT_CAMERA,
   flyTarget: null,
   selectedEntity: null,
+  compareCountryIso3: null,
   activeDrawerTab: 'overview',
   activeWebcam: null,
   sourceStatus: {
@@ -177,6 +181,16 @@ export const useGlobeStore = create<GlobeStoreState>((set) => ({
     set((state) => ({
       layers: { ...state.layers, [id]: !state.layers[id] },
     })),
+
+  setLayerEnabled: (id, enabled) =>
+    set((state) =>
+      state.layers[id] === enabled
+        ? state
+        : { layers: { ...state.layers, [id]: enabled } }
+    ),
+
+  setCompareCountryIso3: (iso3) =>
+    set({ compareCountryIso3: iso3 ? iso3.toUpperCase() : null }),
 
   setProjectionMode: (mode) => set({ projectionMode: mode }),
   toggleProjectionMode: () =>
@@ -232,6 +246,7 @@ export const useGlobeStore = create<GlobeStoreState>((set) => ({
       const year = readFiniteNumberParam(params, 'year');
       const mode = params.get('mode');
       const rawTab = params.get('tab');
+      const rawCompare = params.get('compare')?.trim().toUpperCase() || null;
       const rawLayers = params.get('layers');
 
       const nextCamera: CameraState = {
@@ -259,6 +274,7 @@ export const useGlobeStore = create<GlobeStoreState>((set) => ({
           rawTab && VALID_DRAWER_TABS.has(rawTab)
             ? (rawTab as DrawerTabId)
             : state.activeDrawerTab,
+        compareCountryIso3: rawCompare || state.compareCountryIso3,
         selectedYear: year != null && year >= 1990 && year <= 2026 ? Math.round(year) : state.selectedYear,
         layers: nextLayers,
       };

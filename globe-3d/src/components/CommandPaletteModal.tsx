@@ -6,17 +6,18 @@ import {
   Building2,
   Cable,
   CalendarDays,
+  Flame,
   Globe2,
   Plane,
   Search,
   Video,
   X,
 } from 'lucide-react';
-import { MAJOR_AIRPORTS } from '@/data/airports';
-import { ELECTIONS_2027 } from '@/services/electionsService';
+import { searchOmniIndex, type OmniResultKind, type OmniSearchHit } from '@/lib/omniSearch';
 import type {
   CountryMacroStat,
   EarthquakeEvent,
+  EonetEvent,
   FlightTrack,
   LiveWebcamItem,
   SubmarineCable,
@@ -31,15 +32,7 @@ interface CommandPaletteModalProps {
   cameras: LiveWebcamItem[];
   cables: SubmarineCable[];
   earthquakes: EarthquakeEvent[];
-}
-
-interface PaletteItem {
-  id: string;
-  kind: 'country' | 'flight' | 'airport' | 'camera' | 'cable' | 'earthquake' | 'election';
-  title: string;
-  subtitle: string;
-  badge: string;
-  onSelect: () => void;
+  eonetEvents?: EonetEvent[];
 }
 
 export default function CommandPaletteModal({
@@ -50,6 +43,7 @@ export default function CommandPaletteModal({
   cameras,
   cables,
   earthquakes,
+  eonetEvents = [],
 }: CommandPaletteModalProps) {
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
@@ -59,6 +53,7 @@ export default function CommandPaletteModal({
   const flyTo = useGlobeStore((s) => s.flyTo);
   const openWebcam = useGlobeStore((s) => s.openWebcam);
   const setActiveDrawerTab = useGlobeStore((s) => s.setActiveDrawerTab);
+  const setLayerEnabled = useGlobeStore((s) => s.setLayerEnabled);
 
   useEffect(() => {
     if (open) {
@@ -68,189 +63,15 @@ export default function CommandPaletteModal({
     }
   }, [open]);
 
-  const items = useMemo<PaletteItem[]>(() => {
-    const q = query.trim().toLocaleLowerCase('tr-TR');
-    const out: PaletteItem[] = [];
-
-    // 1) Countries
-    for (const c of countries) {
-      if (
-        !q ||
-        c.nameTr.toLocaleLowerCase('tr-TR').includes(q) ||
-        c.iso3.toLowerCase().includes(q)
-      ) {
-        out.push({
-          id: `country-${c.iso3}`,
-          kind: 'country',
-          title: c.nameTr,
-          subtitle: `${c.region} • Nüfus: ${(c.population / 1e6).toFixed(1)}M`,
-          badge: c.iso3,
-          onSelect: () => {
-            selectEntity({ type: 'country', data: c });
-            setActiveDrawerTab('overview');
-            flyTo({ lat: c.lat, lng: c.lng, altitude: 1.25 });
-            onClose();
-          },
-        });
-      }
-      if (out.length >= (q ? 5 : 4)) break;
-    }
-
-    // 2) Live Cameras
-    let camCount = 0;
-    for (const cam of cameras) {
-      if (
-        !q ||
-        cam.city.toLocaleLowerCase('tr-TR').includes(q) ||
-        cam.countryName.toLocaleLowerCase('tr-TR').includes(q) ||
-        cam.title.toLocaleLowerCase('tr-TR').includes(q)
-      ) {
-        out.push({
-          id: `cam-${cam.id}`,
-          kind: 'camera',
-          title: cam.title,
-          subtitle: `${cam.city}, ${cam.countryName} • ${cam.provider}`,
-          badge: cam.streamType.toUpperCase(),
-          onSelect: () => {
-            flyTo({ lat: cam.lat, lng: cam.lng, altitude: 0.55 });
-            openWebcam(cam);
-            onClose();
-          },
-        });
-        camCount += 1;
-        if (camCount >= (q ? 4 : 2)) break;
-      }
-    }
-
-    // 3) Live Flights
-    if (q.length >= 2) {
-      let fCount = 0;
-      for (const f of flights) {
-        if (
-          f.callsign.toLowerCase().includes(q) ||
-          (f.icao24 ?? f.id).toLowerCase().includes(q) ||
-          f.origin.toLowerCase().includes(q) ||
-          f.destination.toLowerCase().includes(q)
-        ) {
-          out.push({
-            id: `flt-${f.id}`,
-            kind: 'flight',
-            title: `${f.callsign} (${f.origin} → ${f.destination})`,
-            subtitle: `${Math.round(f.altitudeM * 3.28084).toLocaleString('tr-TR')} ft • ${Math.round(f.velocityMs * 1.94384)} kt`,
-            badge: 'UÇUŞ',
-            onSelect: () => {
-              selectEntity({ type: 'flight', data: f });
-              flyTo({ lat: f.lat, lng: f.lng, altitude: 0.75 });
-              onClose();
-            },
-          });
-          fCount += 1;
-          if (fCount >= 4) break;
-        }
-      }
-    }
-
-    // 4) Major Airports
-    let apCount = 0;
-    for (const ap of MAJOR_AIRPORTS) {
-      if (
-        !q ||
-        ap.iata.toLowerCase().includes(q) ||
-        ap.icao.toLowerCase().includes(q) ||
-        ap.city.toLocaleLowerCase('tr-TR').includes(q) ||
-        ap.name.toLocaleLowerCase('tr-TR').includes(q)
-      ) {
-        out.push({
-          id: `ap-${ap.iata}`,
-          kind: 'airport',
-          title: `${ap.iata} — ${ap.name}`,
-          subtitle: `${ap.city} (${ap.countryIso2}) • ICAO: ${ap.icao}`,
-          badge: 'HAVALİMANI',
-          onSelect: () => {
-            flyTo({ lat: ap.lat, lng: ap.lng, altitude: 0.65 });
-            onClose();
-          },
-        });
-        apCount += 1;
-        if (apCount >= (q ? 3 : 2)) break;
-      }
-    }
-
-    // 5) 2027 Elections
-    if (q.length >= 2) {
-      let elCount = 0;
-      for (const el of ELECTIONS_2027) {
-        if (
-          el.hasElectionIn2027 &&
-          (el.countryNameTr.toLocaleLowerCase('tr-TR').includes(q) ||
-            el.electionType.toLocaleLowerCase('tr-TR').includes(q) ||
-            q.includes('seçim') ||
-            q.includes('secim') ||
-            q.includes('2027'))
-        ) {
-          const countryObj = countries.find((c) => c.iso3 === el.countryIso3);
-          if (countryObj) {
-            out.push({
-              id: `el-${el.countryIso3}`,
-              kind: 'election',
-              title: `2027 Seçimi: ${el.countryNameTr}`,
-              subtitle: `${el.dateOrWindow} • ${el.status}`,
-              badge: '2027',
-              onSelect: () => {
-                selectEntity({ type: 'country', data: countryObj });
-                setActiveDrawerTab('elections-news');
-                flyTo({ lat: countryObj.lat, lng: countryObj.lng, altitude: 1.25 });
-                onClose();
-              },
-            });
-            elCount += 1;
-            if (elCount >= 3) break;
-          }
-        }
-      }
-    }
-
-    // 6) Earthquakes & Cables
-    if (q.length >= 2) {
-      for (const eq of earthquakes.slice(0, 40)) {
-        if (eq.place.toLocaleLowerCase('tr-TR').includes(q) || q.includes('deprem')) {
-          out.push({
-            id: `eq-${eq.id}`,
-            kind: 'earthquake',
-            title: `M ${eq.mag.toFixed(1)} — ${eq.place}`,
-            subtitle: `Derinlik: ${eq.depthKm.toFixed(1)} km`,
-            badge: 'DEPREM',
-            onSelect: () => {
-              selectEntity({ type: 'earthquake', data: eq });
-              flyTo({ lat: eq.lat, lng: eq.lng, altitude: 0.85 });
-              onClose();
-            },
-          });
-          if (out.length >= 16) break;
-        }
-      }
-
-      for (const c of cables) {
-        if (c.name.toLocaleLowerCase('tr-TR').includes(q) || q.includes('kablo')) {
-          const mid = c.coordinates[Math.floor(c.coordinates.length / 2)] ?? [20, 0];
-          out.push({
-            id: `cab-${c.id}`,
-            kind: 'cable',
-            title: c.name,
-            subtitle: `${c.lengthKm.toLocaleString('tr-TR')} km • ${c.capacityTbps} Tbps`,
-            badge: 'KABLO',
-            onSelect: () => {
-              selectEntity({ type: 'cable', data: c });
-              flyTo({ lat: mid[0], lng: mid[1], altitude: 1.6 });
-              onClose();
-            },
-          });
-        }
-      }
-    }
-
-    return out.slice(0, 14);
-  }, [query, countries, cameras, flights, earthquakes, cables, selectEntity, setActiveDrawerTab, flyTo, openWebcam, onClose]);
+  const hits = useMemo(
+    () =>
+      searchOmniIndex(
+        query,
+        { countries, flights, cameras, earthquakes, eonetEvents, cables },
+        16
+      ),
+    [query, countries, flights, cameras, earthquakes, eonetEvents, cables]
+  );
 
   useEffect(() => {
     setActiveIndex(0);
@@ -258,13 +79,58 @@ export default function CommandPaletteModal({
 
   if (!open) return null;
 
-  const renderIcon = (kind: PaletteItem['kind']) => {
+  const handleSelectHit = (hit: OmniSearchHit) => {
+    const p = hit.payload;
+    if (p.kind === 'country') {
+      setLayerEnabled('population', true);
+      selectEntity({ type: 'country', data: p.data });
+      setActiveDrawerTab('overview');
+      flyTo({ lat: p.data.lat, lng: p.data.lng, altitude: 1.25 });
+    } else if (p.kind === 'flight') {
+      setLayerEnabled('flights', true);
+      selectEntity({ type: 'flight', data: p.data });
+      setActiveDrawerTab('radar');
+      flyTo({ lat: p.data.lat, lng: p.data.lng, altitude: 0.75 });
+    } else if (p.kind === 'airport') {
+      setLayerEnabled('flights', true);
+      flyTo({ lat: p.data.lat, lng: p.data.lng, altitude: 0.65 });
+    } else if (p.kind === 'camera') {
+      setLayerEnabled('webcams', true);
+      openWebcam(p.data);
+      setActiveDrawerTab('layers');
+      flyTo({ lat: p.data.lat, lng: p.data.lng, altitude: 0.55 });
+    } else if (p.kind === 'earthquake') {
+      setLayerEnabled('earthquakes', true);
+      selectEntity({ type: 'earthquake', data: p.data });
+      setActiveDrawerTab('disasters');
+      flyTo({ lat: p.data.lat, lng: p.data.lng, altitude: 0.85 });
+    } else if (p.kind === 'eonet') {
+      setLayerEnabled('eonet', true);
+      selectEntity({ type: 'eonet', data: p.data });
+      setActiveDrawerTab('disasters');
+      flyTo({ lat: p.data.lat, lng: p.data.lng, altitude: 1.0 });
+    } else if (p.kind === 'cable') {
+      setLayerEnabled('submarineCables', true);
+      selectEntity({ type: 'cable', data: p.data });
+      setActiveDrawerTab('layers');
+      flyTo({ lat: hit.lat, lng: hit.lng, altitude: 1.6 });
+    } else if (p.kind === 'election') {
+      setLayerEnabled('population', true);
+      selectEntity({ type: 'country', data: p.country });
+      setActiveDrawerTab('elections-news');
+      flyTo({ lat: p.country.lat, lng: p.country.lng, altitude: 1.25 });
+    }
+    onClose();
+  };
+
+  const renderIcon = (kind: OmniResultKind) => {
     if (kind === 'country') return <Globe2 className="h-4 w-4 text-cyan-300" />;
     if (kind === 'flight') return <Plane className="h-4 w-4 text-sky-300" />;
     if (kind === 'airport') return <Building2 className="h-4 w-4 text-amber-300" />;
     if (kind === 'camera') return <Video className="h-4 w-4 text-rose-400" />;
     if (kind === 'cable') return <Cable className="h-4 w-4 text-indigo-300" />;
     if (kind === 'earthquake') return <Activity className="h-4 w-4 text-orange-400" />;
+    if (kind === 'eonet') return <Flame className="h-4 w-4 text-red-400" />;
     return <CalendarDays className="h-4 w-4 text-emerald-300" />;
   };
 
@@ -293,16 +159,16 @@ export default function CommandPaletteModal({
                 onClose();
               } else if (e.key === 'ArrowDown') {
                 e.preventDefault();
-                setActiveIndex((i) => Math.min(Math.max(0, items.length - 1), i + 1));
+                setActiveIndex((i) => Math.min(Math.max(0, hits.length - 1), i + 1));
               } else if (e.key === 'ArrowUp') {
                 e.preventDefault();
                 setActiveIndex((i) => Math.max(0, i - 1));
-              } else if (e.key === 'Enter' && items[activeIndex]) {
+              } else if (e.key === 'Enter' && hits[activeIndex]) {
                 e.preventDefault();
-                items[activeIndex]!.onSelect();
+                handleSelectHit(hits[activeIndex]!);
               }
             }}
-            placeholder="Ülke, şehir, uçuş (THY), havalimanı (IST), kamera, kablo veya 2027 seçimi ara..."
+            placeholder="Ülke, uçuş (THY), kamera (Tokyo, Oslo), afet, kablo veya 2027 seçimi ara..."
             className="w-full bg-transparent text-sm text-white placeholder:text-slate-500 focus:outline-none"
           />
           <button
@@ -316,17 +182,17 @@ export default function CommandPaletteModal({
         </div>
 
         <div className="max-h-[380px] divide-y divide-white/[0.05] overflow-y-auto p-1.5">
-          {items.length === 0 ? (
+          {hits.length === 0 ? (
             <div className="py-8 text-center text-xs text-slate-400">
               &ldquo;{query}&rdquo; ile eşleşen küresel kayıt bulunamadı.
             </div>
           ) : (
-            items.map((item, idx) => (
+            hits.map((item, idx) => (
               <button
                 key={item.id}
                 type="button"
                 onMouseEnter={() => setActiveIndex(idx)}
-                onClick={item.onSelect}
+                onClick={() => handleSelectHit(item)}
                 className={`flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2 text-left transition ${
                   idx === activeIndex
                     ? 'bg-cyan-500/15 text-white'
@@ -349,7 +215,7 @@ export default function CommandPaletteModal({
         </div>
 
         <div className="flex items-center justify-between border-t border-white/10 bg-slate-950/60 px-4 py-2 font-mono text-[10px] text-slate-400">
-          <span>↑↓ Gezin • Enter Odakla • Esc Kapat</span>
+          <span>↑↓ Gezin • Enter Odakla & Katmanı Aç • Esc Kapat</span>
           <span>Ctrl + K</span>
         </div>
       </div>

@@ -12,6 +12,10 @@ import { CURATED_CITY_CAMERAS, getServerCameraById } from '../src/lib/cameraCata
 import { checkAiRateLimit, validateAiInput } from '../src/lib/aiRateLimit.ts';
 import { getOrFetchCached } from '../src/lib/serverCache.ts';
 import { ISO3_TO_ISO2 } from '../src/lib/newsDedupe.ts';
+import { searchOmniIndex } from '../src/lib/omniSearch.ts';
+import { computeCountryComparisonRows } from '../src/lib/countryCompare.ts';
+import { parseSceneDeepLink, serializeSceneDeepLink } from '../src/lib/deepLink.ts';
+import { buildDeterministicLocalAnalysis } from '../src/lib/aiBriefing.ts';
 import {
   latLngToUnitCoords,
   isPointVisibleFromCamera,
@@ -375,4 +379,79 @@ test('Deep-Link v2: URL tab parametresi geçerli drawer sekmesini yükler, geçe
 
   useGlobeStore.getState().hydrateFromUrlParams(new URLSearchParams('tab=invalid-tab'));
   assert.equal(useGlobeStore.getState().activeDrawerTab, 'elections-news');
+});
+
+test('P2-1: Omni-Search ülke, uçuş, kamera, deprem, EONET, kablo ve 2027 seçimlerini arar', () => {
+  const sources = {
+    countries: [
+      { iso3: 'TUR', isoNumeric: '792', nameTr: 'Türkiye', region: 'Avrupa', population: 85_000_000, popYear: 2025, birthRate: 12, deathRate: 6, lifeExp: 78, whoLifeExp: 78, gdpUsd: 1.3e12, inflationPct: 35, carbonIntensity: 360, renewablePct: 45, lat: 39, lng: 35 },
+      { iso3: 'FRA', isoNumeric: '250', nameTr: 'Fransa', region: 'Avrupa', population: 68_000_000, popYear: 2025, birthRate: 10, deathRate: 9, lifeExp: 83, whoLifeExp: 83, gdpUsd: 3.1e12, inflationPct: 2.1, carbonIntensity: 56, renewablePct: 26, lat: 46, lng: 2 },
+    ],
+    flights: [
+      { id: 'f1', icao24: '4b1801', callsign: 'THY1923', origin: 'IST', destination: 'LHR', originLat: 41, originLng: 28, destLat: 51, destLng: 0, lat: 45, lng: 15, altitudeM: 10500, velocityMs: 245, headingDeg: 300, country: 'Türkiye', simulated: false },
+    ],
+    cameras: CURATED_CITY_CAMERAS,
+    earthquakes: [
+      { id: 'eq1', title: 'M 5.4 Ege', place: 'Ege Denizi', mag: 5.4, depthKm: 12, lat: 38.5, lng: 26.5, time: Date.now(), url: 'https://earthquake.usgs.gov' },
+    ],
+    eonetEvents: [
+      { id: 'eo1', title: 'Akdeniz Orman Yangını', category: 'wildfires', categoryLabelTr: 'Orman Yangını', lat: 36.8, lng: 30.7, date: '2026-12-30', sourceUrl: 'https://eonet.gsfc.nasa.gov' },
+    ],
+    cables: [
+      { id: 'c1', name: 'SEA-ME-WE 6', lengthKm: 19200, capacityTbps: 126, rfsYear: 2025, owners: 'Konsorsiyum', countries: ['Türkiye', 'Mısır'], color: '#38bdf8', coordinates: [[36, 30], [31, 32]], landingPoints: [] },
+    ],
+  };
+
+  assert.ok(searchOmniIndex('THY1923', sources).some((h) => h.kind === 'flight'));
+  assert.ok(searchOmniIndex('Tokyo', sources).some((h) => h.kind === 'camera'));
+  assert.ok(searchOmniIndex('Ege', sources).some((h) => h.kind === 'earthquake'));
+  assert.ok(searchOmniIndex('Yangın', sources).some((h) => h.kind === 'eonet'));
+  assert.ok(searchOmniIndex('SEA-ME-WE', sources).some((h) => h.kind === 'cable'));
+  assert.ok(searchOmniIndex('Fransa', sources).some((h) => h.kind === 'election'));
+});
+
+test('P2-2: Compare Mode eksik verileri UNAVAILABLE olarak işaretler ve delta % hesaplar', () => {
+  const tr = { iso3: 'TUR', isoNumeric: '792', nameTr: 'Türkiye', region: 'Avrupa', population: 85_000_000, popYear: 2025, birthRate: 12, deathRate: 6, lifeExp: 78, whoLifeExp: 78, gdpUsd: 1.2e12, inflationPct: null, carbonIntensity: 360, renewablePct: 45, lat: 39, lng: 35 };
+  const it = { iso3: 'ITA', isoNumeric: '380', nameTr: 'İtalya', region: 'Avrupa', population: 59_000_000, popYear: 2025, birthRate: 7, deathRate: 11, lifeExp: 83, whoLifeExp: 83, gdpUsd: 2.4e12, inflationPct: 2.0, carbonIntensity: null, renewablePct: 41, lat: 42, lng: 12 };
+
+  const rows = computeCountryComparisonRows(tr, it, null, null, { TRY: 35, EUR: 0.92 });
+  const gdpRow = rows.find((r) => r.key === 'gdp');
+  assert.equal(gdpRow?.deltaPct, -50);
+  const infRow = rows.find((r) => r.key === 'inflation');
+  assert.equal(infRow?.aText, 'UNAVAILABLE');
+  assert.equal(infRow?.deltaPct, null);
+  const wageRow = rows.find((r) => r.key === 'minWage');
+  assert.equal(wageRow?.bText, 'UNAVAILABLE');
+  assert.match(wageRow?.aText ?? '', /\$/);
+});
+
+test('P2-3: Anomali brifingi kural tabanlı fallback boş kalmadan özet üretir', () => {
+  const out = buildDeterministicLocalAnalysis(
+    'Anlık Küresel Durum Özeti:\n- Son 24 saatte 120 deprem (2 adet M5+).\n- NASA EONET: 14 aktif olay.',
+    'AI zaman aşımı testi'
+  );
+  assert.match(out, /Tek Cümlelik Özet/);
+  assert.match(out, /120 deprem/);
+  assert.match(out, /AI zaman aşımı testi/);
+});
+
+test('P2-4: Deep-Link v2 URL serialize/parse round-trip country, compare, tab ve cam alanlarını korur', () => {
+  const params = serializeSceneDeepLink({
+    mode: '2d',
+    year: 2025,
+    camera: { lat: 39.9, lng: 32.85, altitude: 1.25 },
+    layers: { ...useGlobeStore.getState().layers, flights: true, webcams: true },
+    countryIso3: 'TUR',
+    compareIso3: 'DEU',
+    tab: 'elections-news',
+    camId: 'jp-tyo-shibuya',
+  });
+  const parsed = parseSceneDeepLink(params);
+  assert.equal(parsed.mode, '2d');
+  assert.equal(parsed.year, 2025);
+  assert.equal(parsed.countryIso3, 'TUR');
+  assert.equal(parsed.compareIso3, 'DEU');
+  assert.equal(parsed.tab, 'elections-news');
+  assert.equal(parsed.camId, 'jp-tyo-shibuya');
+  assert.equal(parsed.hasAnySceneParam, true);
 });

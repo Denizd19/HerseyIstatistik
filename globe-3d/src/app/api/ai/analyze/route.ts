@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { buildDeterministicLocalAnalysis } from '@/lib/aiBriefing';
 import { checkAiRateLimit, validateAiInput } from '@/lib/aiRateLimit';
 
 export const dynamic = 'force-dynamic';
@@ -11,38 +12,6 @@ Kullanıcının verdiği metni veya ülke/konu sorusunu Türkçe olarak kısa, n
 2. **Öne Çıkan Bulgular / Sayısal Göstergeler** (3-5 madde; metinde olmayan sayıları uydurma)
 3. **Riskler & Dikkat Edilecek Noktalar** (2-3 madde)
 4. **Veri Doğrulama Notu** (eksik veya teyit gerektiren noktaları açıkça belirt)`;
-
-function buildDeterministicLocalAnalysis(text: string): string {
-  const sentences = text
-    .split(/(?<=[.!?])\s+/)
-    .map((s) => s.trim())
-    .filter(Boolean);
-  const words = text.split(/\s+/).filter(Boolean);
-  const numbers = Array.from(new Set(text.match(/\b\d+(?:[.,]\d+)?%?\b/g) ?? [])).slice(0, 8);
-
-  const summary =
-    sentences[0] && sentences[0].length > 20
-      ? sentences[0].slice(0, 220)
-      : text.slice(0, 220);
-
-  const numLine =
-    numbers.length > 0
-      ? numbers.join(', ')
-      : 'Metinde açık sayısal gösterge tespit edilmedi';
-
-  return [
-    `### 1. Tek Cümlelik Özet`,
-    summary,
-    ``,
-    `### 2. Öne Çıkan Bulgular`,
-    `- **Metin Ölçeği:** ${words.length} kelime, ${sentences.length || 1} cümle analiz edildi.`,
-    `- **Tespit Edilen Sayısal İfadeler:** ${numLine}.`,
-    sentences[1] ? `- **Ek Bağlam:** ${sentences[1].slice(0, 180)}` : `- **Ek Bağlam:** Tek paragraf / kısa konu özeti.`,
-    ``,
-    `### 3. Veri Doğrulama Notu`,
-    `- Sunucuda \`GEMINI_API_KEY\` veya \`OPENAI_API_KEY\` tanımlı olmadığı için yerel kural tabanlı özetleme çalıştı; canlı LLM yanıtı yerine şeffaf yerel analiz üretildi.`,
-  ].join('\n');
-}
 
 async function callGemini(text: string, apiKey: string, signal: AbortSignal): Promise<string> {
   const model = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
@@ -118,15 +87,17 @@ export async function POST(request: Request) {
     );
   }
 
-  let body: { text?: unknown };
+  let body: { text?: unknown; allowFallback?: unknown };
   try {
-    body = (await request.json()) as { text?: unknown };
+    body = (await request.json()) as { text?: unknown; allowFallback?: unknown };
   } catch {
     return NextResponse.json(
       { error: 'Geçersiz istek gövdesi (JSON bekleniyor).' },
       { status: 400 }
     );
   }
+
+  const allowFallback = body.allowFallback === true;
 
   const validated = validateAiInput(body.text);
   if (!validated.ok) {
@@ -162,6 +133,19 @@ export async function POST(request: Request) {
     });
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'UNKNOWN';
+    if (allowFallback) {
+      const reason =
+        err instanceof Error && err.name === 'AbortError'
+          ? 'AI servisi zaman aşımına uğradı — deterministik kural tabanlı özet üretildi.'
+          : 'AI sağlayıcı geçici olarak yanıt vermedi — deterministik kural tabanlı özet üretildi.';
+      return NextResponse.json({
+        mode: 'MOCK_LOCAL',
+        provider: 'Kural Tabanlı Yedek Motor (AI Zaman Aşımı/Hata)',
+        remainingQuota: rl.remaining,
+        generatedAt: new Date().toISOString(),
+        result: buildDeterministicLocalAnalysis(validated.text, reason),
+      });
+    }
     if (err instanceof Error && err.name === 'AbortError') {
       return NextResponse.json(
         { error: 'AI servisi zaman aşımına uğradı (12 sn). Lütfen tekrar deneyin.' },

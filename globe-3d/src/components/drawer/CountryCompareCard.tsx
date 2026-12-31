@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
-import { ArrowLeftRight, X } from 'lucide-react';
-import { getCountryMinimumWage } from '@/services/minimumWageService';
+import React, { useEffect, useMemo, useState } from 'react';
+import { ArrowLeftRight, Crosshair, X } from 'lucide-react';
+import { computeCountryComparisonRows } from '@/lib/countryCompare';
 import type { ConnectivityPayload, CountryMacroStat } from '@/services/types';
+import { useGlobeStore } from '@/store/useGlobeStore';
 
 interface CountryCompareCardProps {
   primary: CountryMacroStat;
@@ -11,26 +12,35 @@ interface CountryCompareCardProps {
   connectivityData?: ConnectivityPayload | null;
 }
 
-const FMT1 = new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 1 });
-const FMT2 = new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 2 });
-
-interface CompareRow {
-  label: string;
-  aVal: number | null;
-  bVal: number | null;
-  aText: string;
-  bText: string;
-}
+let sharedRates: Record<string, number> | null = null;
 
 export default function CountryCompareCard({
   primary,
   countries,
   connectivityData = null,
 }: CountryCompareCardProps) {
-  const [open, setOpen] = useState(false);
-  const [targetIso3, setTargetIso3] = useState<string>(() =>
-    primary.iso3 === 'TUR' ? 'DEU' : 'TUR'
-  );
+  const compareIso3 = useGlobeStore((s) => s.compareCountryIso3);
+  const setCompareIso3 = useGlobeStore((s) => s.setCompareCountryIso3);
+  const flyTo = useGlobeStore((s) => s.flyTo);
+
+  const [fxRates, setFxRates] = useState<Record<string, number> | null>(sharedRates);
+
+  useEffect(() => {
+    if (!compareIso3 || sharedRates) return;
+    let cancelled = false;
+    void fetch('/api/fx?base=USD')
+      .then((r) => r.json() as Promise<{ rates?: Record<string, number> | null }>)
+      .then((j) => {
+        if (!cancelled && j.rates) {
+          sharedRates = j.rates;
+          setFxRates(j.rates);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [compareIso3]);
 
   const candidates = useMemo(
     () =>
@@ -40,108 +50,44 @@ export default function CountryCompareCard({
     [countries, primary.iso3]
   );
 
-  const secondary = useMemo(
-    () =>
-      candidates.find((c) => c.iso3 === targetIso3) ??
+  const secondary = useMemo(() => {
+    if (!compareIso3) return null;
+    return (
+      candidates.find((c) => c.iso3.toUpperCase() === compareIso3.toUpperCase()) ??
       candidates[0] ??
-      null,
-    [candidates, targetIso3]
-  );
+      null
+    );
+  }, [candidates, compareIso3]);
 
   if (candidates.length === 0) return null;
 
-  if (!open) {
+  if (!compareIso3 || !secondary) {
     return (
       <button
         type="button"
-        onClick={() => setOpen(true)}
+        onClick={() => setCompareIso3(primary.iso3 === 'TUR' ? 'DEU' : 'TUR')}
         className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-cyan-400/35 bg-cyan-500/10 py-2 text-[11px] font-semibold text-cyan-200 transition hover:bg-cyan-500/20"
       >
         <ArrowLeftRight className="h-3.5 w-3.5" />
-        <span>Başka Ülkeyle Yan Yana Kıyasla</span>
+        <span>Kıyasla (Yan Yana Ülke Analizi)</span>
       </button>
     );
   }
 
-  if (!secondary) return null;
-
-  const connA = connectivityData?.countries.find((c) => c.iso3 === primary.iso3);
-  const connB = connectivityData?.countries.find((c) => c.iso3 === secondary.iso3);
-  const wageA = getCountryMinimumWage(primary.iso3);
-  const wageB = getCountryMinimumWage(secondary.iso3);
-
-  const rows: CompareRow[] = [
-    {
-      label: 'Nüfus',
-      aVal: primary.population,
-      bVal: secondary.population,
-      aText: `${FMT1.format(primary.population / 1e6)}M`,
-      bText: `${FMT1.format(secondary.population / 1e6)}M`,
-    },
-    {
-      label: 'GSYİH',
-      aVal: primary.gdpUsd,
-      bVal: secondary.gdpUsd,
-      aText: primary.gdpUsd ? `$${FMT2.format(primary.gdpUsd / 1e12)}T` : '—',
-      bText: secondary.gdpUsd ? `$${FMT2.format(secondary.gdpUsd / 1e12)}T` : '—',
-    },
-    {
-      label: 'Yaşam Bekl.',
-      aVal: primary.whoLifeExp ?? primary.lifeExp,
-      bVal: secondary.whoLifeExp ?? secondary.lifeExp,
-      aText: `${FMT1.format(primary.whoLifeExp ?? primary.lifeExp)} y`,
-      bText: `${FMT1.format(secondary.whoLifeExp ?? secondary.lifeExp)} y`,
-    },
-    {
-      label: 'Enflasyon',
-      aVal: primary.inflationPct,
-      bVal: secondary.inflationPct,
-      aText: primary.inflationPct != null ? `%${FMT1.format(primary.inflationPct)}` : '—',
-      bText: secondary.inflationPct != null ? `%${FMT1.format(secondary.inflationPct)}` : '—',
-    },
-    {
-      label: '4.5G/5G Hız',
-      aVal: connA?.downloadMbps ?? null,
-      bVal: connB?.downloadMbps ?? null,
-      aText: connA ? `${Math.round(connA.downloadMbps)} Mbps` : '—',
-      bText: connB ? `${Math.round(connB.downloadMbps)} Mbps` : '—',
-    },
-    {
-      label: 'Şebeke CO₂',
-      aVal: primary.carbonIntensity,
-      bVal: secondary.carbonIntensity,
-      aText: primary.carbonIntensity != null ? `${Math.round(primary.carbonIntensity)} g` : '—',
-      bText: secondary.carbonIntensity != null ? `${Math.round(secondary.carbonIntensity)} g` : '—',
-    },
-    {
-      label: 'Asgari Ücret',
-      aVal: null,
-      bVal: null,
-      aText:
-        wageA?.monthlyAmount != null
-          ? `${wageA.monthlyAmount.toLocaleString('tr-TR')} ${wageA.currency}`
-          : wageA?.status === 'UNAVAILABLE'
-          ? 'UNAVAILABLE'
-          : '—',
-      bText:
-        wageB?.monthlyAmount != null
-          ? `${wageB.monthlyAmount.toLocaleString('tr-TR')} ${wageB.currency}`
-          : wageB?.status === 'UNAVAILABLE'
-          ? 'UNAVAILABLE'
-          : '—',
-    },
-  ];
+  const connA = connectivityData?.countries.find((c) => c.iso3 === primary.iso3) ?? null;
+  const connB = connectivityData?.countries.find((c) => c.iso3 === secondary.iso3) ?? null;
+  const rows = computeCountryComparisonRows(primary, secondary, connA, connB, fxRates);
 
   return (
     <div className="space-y-2.5 rounded-xl border border-cyan-400/35 bg-cyan-950/20 p-3 text-xs tabular-nums">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 font-semibold text-cyan-200">
           <ArrowLeftRight className="h-3.5 w-3.5" />
-          <span>Ülke Kıyaslama</span>
+          <span>Yan Yana Kıyaslama</span>
         </div>
         <button
           type="button"
-          onClick={() => setOpen(false)}
+          onClick={() => setCompareIso3(null)}
           className="rounded p-1 text-slate-400 hover:bg-white/10 hover:text-white"
           aria-label="Kıyaslamayı kapat"
         >
@@ -149,24 +95,42 @@ export default function CountryCompareCard({
         </button>
       </div>
 
+      {/* Country A vs Country B Header + 1-Click Camera Focus */}
       <div className="grid grid-cols-2 items-center gap-2">
-        <div className="truncate rounded-lg border border-cyan-400/30 bg-cyan-500/15 px-2 py-1 text-center font-bold text-cyan-100">
-          {primary.nameTr}
-        </div>
-        <select
-          value={secondary.iso3}
-          onChange={(e) => setTargetIso3(e.target.value)}
-          aria-label="Kıyaslanacak ikinci ülke"
-          className="w-full truncate rounded-lg border border-amber-400/35 bg-slate-950/90 px-2 py-1 text-[11px] font-semibold text-amber-200 focus:outline-none"
+        <button
+          type="button"
+          onClick={() => flyTo({ lat: primary.lat, lng: primary.lng, altitude: 1.25 })}
+          title={`${primary.nameTr} konumuna odaklan`}
+          className="flex items-center justify-center gap-1 truncate rounded-lg border border-cyan-400/35 bg-cyan-500/15 px-2 py-1 font-bold text-cyan-100 hover:bg-cyan-500/25"
         >
-          {candidates.map((c) => (
-            <option key={c.iso3} value={c.iso3}>
-              {c.nameTr} ({c.iso3})
-            </option>
-          ))}
-        </select>
+          <Crosshair className="h-3 w-3 shrink-0" />
+          <span className="truncate">{primary.nameTr}</span>
+        </button>
+        <div className="flex items-center gap-1">
+          <select
+            value={secondary.iso3}
+            onChange={(e) => setCompareIso3(e.target.value)}
+            aria-label="Kıyaslanacak ikinci ülke"
+            className="min-w-0 flex-1 truncate rounded-lg border border-amber-400/35 bg-slate-950/90 px-1.5 py-1 text-[11px] font-semibold text-amber-200 focus:outline-none"
+          >
+            {candidates.map((c) => (
+              <option key={c.iso3} value={c.iso3}>
+                {c.nameTr} ({c.iso3})
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            onClick={() => flyTo({ lat: secondary.lat, lng: secondary.lng, altitude: 1.25 })}
+            title={`${secondary.nameTr} konumuna odaklan`}
+            className="shrink-0 rounded-lg border border-amber-400/35 bg-amber-500/15 p-1 text-amber-200 hover:bg-amber-500/25"
+          >
+            <Crosshair className="h-3.5 w-3.5" />
+          </button>
+        </div>
       </div>
 
+      {/* Metrics Rows with Delta % and Explicit UNAVAILABLE */}
       <div className="space-y-2">
         {rows.map((r) => {
           const max =
@@ -177,11 +141,36 @@ export default function CountryCompareCard({
           const pctB = max && r.bVal != null ? Math.min(100, (Math.abs(r.bVal) / max) * 100) : 0;
 
           return (
-            <div key={r.label} className="space-y-1">
-              <div className="flex items-center justify-between text-[10px]">
-                <span className="font-mono font-semibold text-cyan-300">{r.aText}</span>
-                <span className="text-slate-400">{r.label}</span>
-                <span className="font-mono font-semibold text-amber-300">{r.bText}</span>
+            <div key={r.key} className="space-y-1">
+              <div className="flex items-center justify-between gap-1 text-[10px]">
+                <span
+                  className={`truncate font-mono font-semibold ${
+                    r.aUnavailable ? 'text-rose-300/80' : 'text-cyan-300'
+                  }`}
+                >
+                  {r.aText}
+                </span>
+                <span className="shrink-0 text-center text-slate-400">
+                  {r.label}
+                  {r.deltaPct != null && (
+                    <span
+                      className={`ml-1 rounded px-1 py-px font-mono text-[8.5px] font-bold ${
+                        r.deltaPct >= 0
+                          ? 'bg-emerald-500/15 text-emerald-300'
+                          : 'bg-rose-500/15 text-rose-300'
+                      }`}
+                    >
+                      {r.deltaPct >= 0 ? `+${r.deltaPct}%` : `${r.deltaPct}%`}
+                    </span>
+                  )}
+                </span>
+                <span
+                  className={`truncate text-right font-mono font-semibold ${
+                    r.bUnavailable ? 'text-rose-300/80' : 'text-amber-300'
+                  }`}
+                >
+                  {r.bText}
+                </span>
               </div>
               {max != null && (
                 <div className="grid grid-cols-2 gap-1">

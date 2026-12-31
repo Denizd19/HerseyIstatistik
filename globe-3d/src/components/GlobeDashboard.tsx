@@ -18,6 +18,7 @@ import WeatherLegend from './WeatherLegend';
 import WebcamPreviewModal from './WebcamPreviewModal';
 import FlightRadarView from './radar/FlightRadarView';
 import type { AdsbProviderId } from '@/lib/adsbProviders';
+import { parseSceneDeepLink, serializeSceneDeepLink } from '@/lib/deepLink';
 import { fetchAirQualityData } from '@/services/airQualityService';
 import { fetchAuroraForecast } from '@/services/auroraService';
 import { fetchConnectivityData } from '@/services/connectivityService';
@@ -137,6 +138,7 @@ export default function GlobeDashboard() {
   const camera = useGlobeStore((s) => s.camera);
   const layers = useGlobeStore((s) => s.layers);
   const selectedEntity = useGlobeStore((s) => s.selectedEntity);
+  const compareCountryIso3 = useGlobeStore((s) => s.compareCountryIso3);
   const activeDrawerTab = useGlobeStore((s) => s.activeDrawerTab);
   const activeWebcam = useGlobeStore((s) => s.activeWebcam);
   const selectEntity = useGlobeStore((s) => s.selectEntity);
@@ -189,10 +191,10 @@ export default function GlobeDashboard() {
   // Hydrate initial view, mode, year & layers from URL query params or localStorage
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    const urlMode = params.get('mode');
+    const parsed = parseSceneDeepLink(params);
     if (params.size > 0) hydrateFromUrlParams(params);
 
-    if (urlMode === '3d' || urlMode === '2d') {
+    if (parsed.hasAnySceneParam) {
       setShowModePicker(false);
       setModeChecked(true);
       return;
@@ -214,39 +216,40 @@ export default function GlobeDashboard() {
     setModeChecked(true);
   }, [hydrateFromUrlParams, setProjectionMode]);
 
-  // Keep URL query params synced with mode, year, camera + active layers (only after initial mode check)
+  // Keep URL query params synced with mode, year, camera + active layers + Deep-Link v2
   useEffect(() => {
     if (!modeChecked || showModePicker) return;
     const timer = setTimeout(() => {
       const url = new URL(window.location.href);
-      url.searchParams.set('mode', projectionMode);
-      url.searchParams.set('year', String(selectedYear));
-      url.searchParams.set('lat', camera.lat.toFixed(2));
-      url.searchParams.set('lng', camera.lng.toFixed(2));
-      url.searchParams.set('altitude', camera.altitude.toFixed(2));
-      url.searchParams.set(
-        'layers',
-        Object.entries(layers)
-          .filter(([, on]) => on)
-          .map(([k]) => k)
-          .join(',')
+      const nextParams = serializeSceneDeepLink(
+        {
+          mode: projectionMode,
+          year: selectedYear,
+          camera,
+          layers,
+          countryIso3: selectedEntity?.type === 'country' ? selectedEntity.data.iso3 : null,
+          compareIso3: compareCountryIso3,
+          tab: activeDrawerTab,
+          camId: activeWebcam?.id ?? null,
+        },
+        url.searchParams
       );
-      if (selectedEntity?.type === 'country') {
-        url.searchParams.set('country', selectedEntity.data.iso3);
-        url.searchParams.set('tab', activeDrawerTab);
-      } else {
-        url.searchParams.delete('country');
-        url.searchParams.delete('tab');
-      }
-      if (activeWebcam) {
-        url.searchParams.set('cam', activeWebcam.id);
-      } else {
-        url.searchParams.delete('cam');
-      }
+      url.search = nextParams.toString();
       window.history.replaceState(null, '', url.toString());
     }, 350);
     return () => clearTimeout(timer);
-  }, [modeChecked, showModePicker, projectionMode, selectedYear, camera, layers, selectedEntity, activeDrawerTab, activeWebcam]);
+  }, [
+    modeChecked,
+    showModePicker,
+    projectionMode,
+    selectedYear,
+    camera,
+    layers,
+    selectedEntity,
+    compareCountryIso3,
+    activeDrawerTab,
+    activeWebcam,
+  ]);
 
   // Historical Time-Lapse autoplay (1990..2026)
   useEffect(() => {
@@ -761,12 +764,14 @@ export default function GlobeDashboard() {
         cameras={cameras}
         cables={cables}
         earthquakes={earthquakes}
+        eonetEvents={eonetEvents}
       />
       <GlobalBriefingModal
         open={briefingOpen}
         onClose={() => setBriefingOpen(false)}
         earthquakes={earthquakes}
         eonetEvents={eonetEvents}
+        cyberThreats={cyberThreats}
         flightCount={flights.length}
         aurora={aurora}
       />
