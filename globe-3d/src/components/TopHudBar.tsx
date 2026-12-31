@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Globe2, Map as MapIcon, Plane, Sparkles } from 'lucide-react';
+import { Globe2, Map as MapIcon, Plane, Search, Sparkles } from 'lucide-react';
 import { PROJECTION_PREF_KEY } from './LandingModePicker';
 import {
   deterministicDemographyEngine,
@@ -23,6 +23,8 @@ interface TopHudBarProps {
   streamStatus: StreamConnectionStatus;
   activeTab: TopWorkspaceTab;
   onSelectTab: (tab: TopWorkspaceTab) => void;
+  onOpenCommandPalette?: () => void;
+  onOpenBriefing?: () => void;
 }
 
 const FMT = new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 0 });
@@ -37,6 +39,8 @@ export default function TopHudBar({
   streamStatus,
   activeTab,
   onSelectTab,
+  onOpenCommandPalette,
+  onOpenBriefing,
 }: TopHudBarProps) {
   const popRef = useRef<HTMLSpanElement>(null);
   const birthRef = useRef<HTMLSpanElement>(null);
@@ -109,28 +113,26 @@ export default function TopHudBar({
           <div className="flex items-center gap-1.5 text-[10px] text-slate-400">
             <span>Küresel Canlı İstihbarat</span>
             <span
-              className={`inline-flex items-center gap-1 rounded-full px-1.5 py-px font-mono text-[9px] font-semibold ${
-                streamStatus === 'live'
-                  ? 'bg-emerald-500/15 text-emerald-300'
-                  : streamStatus === 'reconnecting'
+              className={`inline-flex items-center gap-1 rounded-full px-1.5 py-px font-mono text-[9px] font-semibold ${streamStatus === 'live'
+                ? 'bg-emerald-500/15 text-emerald-300'
+                : streamStatus === 'reconnecting'
                   ? 'bg-amber-500/15 text-amber-300'
                   : 'bg-sky-500/15 text-sky-300'
-              }`}
+                }`}
             >
               <span
-                className={`h-1.5 w-1.5 rounded-full ${
-                  streamStatus === 'live'
-                    ? 'bg-emerald-400'
-                    : streamStatus === 'reconnecting'
+                className={`h-1.5 w-1.5 rounded-full ${streamStatus === 'live'
+                  ? 'bg-emerald-400'
+                  : streamStatus === 'reconnecting'
                     ? 'animate-pulse bg-amber-400'
                     : 'bg-sky-400'
-                }`}
+                  }`}
               />
               {streamStatus === 'live'
                 ? 'Canlı'
                 : streamStatus === 'reconnecting'
-                ? 'Yeniden Bağlanıyor'
-                : 'Örnek Veri'}
+                  ? 'Yeniden Bağlanıyor'
+                  : 'Örnek Veri'}
             </span>
           </div>
         </div>
@@ -144,11 +146,10 @@ export default function TopHudBar({
         <button
           type="button"
           onClick={() => onSelectTab('overview')}
-          className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 transition ${
-            activeTab === 'overview'
-              ? 'border border-cyan-400/50 bg-cyan-500/20 text-cyan-200'
-              : 'border border-transparent text-slate-300 hover:bg-white/5 hover:text-white'
-          }`}
+          className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 transition ${activeTab === 'overview'
+            ? 'border border-cyan-400/50 bg-cyan-500/20 text-cyan-200'
+            : 'border border-transparent text-slate-300 hover:bg-white/5 hover:text-white'
+            }`}
         >
           <Globe2 className="h-3.5 w-3.5" />
           Küresel Pano
@@ -156,11 +157,10 @@ export default function TopHudBar({
         <button
           type="button"
           onClick={() => onSelectTab('flight-radar')}
-          className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 transition ${
-            activeTab === 'flight-radar'
-              ? 'border border-sky-400/50 bg-sky-500/25 text-sky-100 shadow-sm shadow-sky-500/20'
-              : 'border border-transparent text-slate-300 hover:bg-white/5 hover:text-white'
-          }`}
+          className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 transition ${activeTab === 'flight-radar'
+            ? 'border border-sky-400/50 bg-sky-500/25 text-sky-100 shadow-sm shadow-sky-500/20'
+            : 'border border-transparent text-slate-300 hover:bg-white/5 hover:text-white'
+            }`}
         >
           <Plane className="h-3.5 w-3.5 text-sky-400" />
           Uçak Radarı
@@ -178,6 +178,30 @@ export default function TopHudBar({
           AI Analiz
         </Link>
 
+        {onOpenBriefing && (
+          <button
+            type="button"
+            onClick={onOpenBriefing}
+            className="hidden items-center gap-1 rounded-xl border border-amber-400/35 bg-amber-500/15 px-2.5 py-1.5 text-amber-200 transition hover:bg-amber-500/25 lg:flex"
+            title="Canlı verilerden tek tıkla 30 saniyelik AI küresel durum brifingi"
+          >
+            <Sparkles className="h-3 w-3 text-amber-300" />
+            Brifing
+          </button>
+        )}
+
+        {onOpenCommandPalette && (
+          <button
+            type="button"
+            onClick={onOpenCommandPalette}
+            className="flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.04] px-2.5 py-1.5 text-slate-200 transition hover:border-cyan-400/45 hover:text-cyan-200"
+            title="Küresel Komut Paleti (Ctrl+K)"
+          >
+            <Search className="h-3.5 w-3.5 text-cyan-300" />
+            <span className="hidden font-mono text-[10px] text-slate-400 sm:inline">Ctrl+K</span>
+          </button>
+        )}
+
         <div className="mx-0.5 h-5 w-px bg-white/15" />
 
         {/* Always-visible 3D Globe <-> 2D Map Switcher */}
@@ -189,11 +213,10 @@ export default function TopHudBar({
           <button
             type="button"
             onClick={() => handleProjectionSwitch('3d')}
-            className={`flex items-center gap-1 rounded-lg px-2 py-1 font-semibold transition ${
-              projectionMode === '3d'
-                ? 'bg-cyan-500/25 text-cyan-200'
-                : 'text-slate-400 hover:text-white'
-            }`}
+            className={`flex items-center gap-1 rounded-lg px-2 py-1 font-semibold transition ${projectionMode === '3d'
+              ? 'bg-cyan-500/25 text-cyan-200'
+              : 'text-slate-400 hover:text-white'
+              }`}
             title="3D Dünya Küresi"
           >
             <Globe2 className="h-3 w-3" />
@@ -202,11 +225,10 @@ export default function TopHudBar({
           <button
             type="button"
             onClick={() => handleProjectionSwitch('2d')}
-            className={`flex items-center gap-1 rounded-lg px-2 py-1 font-semibold transition ${
-              projectionMode === '2d'
-                ? 'bg-emerald-500/25 text-emerald-200'
-                : 'text-slate-400 hover:text-white'
-            }`}
+            className={`flex items-center gap-1 rounded-lg px-2 py-1 font-semibold transition ${projectionMode === '2d'
+              ? 'bg-emerald-500/25 text-emerald-200'
+              : 'text-slate-400 hover:text-white'
+              }`}
             title="2D Düz Harita"
           >
             <MapIcon className="h-3 w-3" />

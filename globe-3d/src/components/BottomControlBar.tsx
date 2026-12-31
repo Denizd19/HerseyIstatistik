@@ -43,6 +43,9 @@ export default function BottomControlBar({
   const isPlayingTimeline = useGlobeStore((s) => s.isPlayingTimeline);
   const camera = useGlobeStore((s) => s.camera);
   const layers = useGlobeStore((s) => s.layers);
+  const selectedEntity = useGlobeStore((s) => s.selectedEntity);
+  const activeDrawerTab = useGlobeStore((s) => s.activeDrawerTab);
+  const activeWebcam = useGlobeStore((s) => s.activeWebcam);
 
   const toggleProjectionMode = useGlobeStore((s) => s.toggleProjectionMode);
   const setLightingMode = useGlobeStore((s) => s.setLightingMode);
@@ -77,6 +80,18 @@ export default function BottomControlBar({
     url.searchParams.set('lng', camera.lng.toFixed(2));
     url.searchParams.set('altitude', camera.altitude.toFixed(2));
     url.searchParams.set('layers', activeLayers);
+    if (selectedEntity?.type === 'country') {
+      url.searchParams.set('country', selectedEntity.data.iso3);
+      url.searchParams.set('tab', activeDrawerTab);
+    } else {
+      url.searchParams.delete('country');
+      url.searchParams.delete('tab');
+    }
+    if (activeWebcam) {
+      url.searchParams.set('cam', activeWebcam.id);
+    } else {
+      url.searchParams.delete('cam');
+    }
 
     try {
       await navigator.clipboard.writeText(url.toString());
@@ -101,11 +116,10 @@ export default function BottomControlBar({
           type="button"
           onClick={handleToggleProjection}
           title="3D Küre / 2D Mercator görünüm geçişi"
-          className={`inline-flex shrink-0 items-center gap-1 rounded-xl border px-2.5 py-1.5 font-bold transition-colors ${
-            projectionMode === '2d'
-              ? 'border-amber-400/50 bg-amber-500/20 text-amber-200'
-              : 'border-cyan-400/45 bg-cyan-500/15 text-cyan-200'
-          }`}
+          className={`inline-flex shrink-0 items-center gap-1 rounded-xl border px-2.5 py-1.5 font-bold transition-colors ${projectionMode === '2d'
+            ? 'border-amber-400/50 bg-amber-500/20 text-amber-200'
+            : 'border-cyan-400/45 bg-cyan-500/15 text-cyan-200'
+            }`}
         >
           {projectionMode === '3d' ? (
             <>
@@ -125,11 +139,10 @@ export default function BottomControlBar({
             type="button"
             onClick={onToggleHub}
             title="Uçaklar, Depremler ve 2026 Kaynak Operasyon Merkezi"
-            className={`inline-flex shrink-0 items-center gap-1 rounded-xl border px-2.5 py-1.5 font-bold transition-colors ${
-              hubOpen
-                ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-200'
-                : 'border-white/15 bg-white/[0.05] text-slate-200 hover:border-cyan-400/45 hover:text-cyan-200'
-            }`}
+            className={`inline-flex shrink-0 items-center gap-1 rounded-xl border px-2.5 py-1.5 font-bold transition-colors ${hubOpen
+              ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-200'
+              : 'border-white/15 bg-white/[0.05] text-slate-200 hover:border-cyan-400/45 hover:text-cyan-200'
+              }`}
           >
             <Radar className="h-3.5 w-3.5" />
             <span>Operasyon</span>
@@ -174,11 +187,10 @@ export default function BottomControlBar({
                   key={mode}
                   type="button"
                   onClick={() => setLightingMode(mode)}
-                  className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 font-semibold transition-colors ${
-                    lightingMode === mode
-                      ? 'bg-cyan-500/25 text-cyan-200'
-                      : 'text-slate-400 hover:text-white'
-                  }`}
+                  className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 font-semibold transition-colors ${lightingMode === mode
+                    ? 'bg-cyan-500/25 text-cyan-200'
+                    : 'text-slate-400 hover:text-white'
+                    }`}
                 >
                   <Icon className="h-3.5 w-3.5" />
                   <span className="hidden xl:inline">{label}</span>
@@ -189,11 +201,10 @@ export default function BottomControlBar({
             <button
               type="button"
               onClick={toggleClouds}
-              className={`inline-flex shrink-0 items-center gap-1 rounded-xl border px-2 py-1.5 font-semibold transition-colors ${
-                showClouds
-                  ? 'border-cyan-400/40 bg-cyan-500/15 text-cyan-200'
-                  : 'border-white/10 bg-white/[0.04] text-slate-400 hover:text-white'
-              }`}
+              className={`inline-flex shrink-0 items-center gap-1 rounded-xl border px-2 py-1.5 font-semibold transition-colors ${showClouds
+                ? 'border-cyan-400/40 bg-cyan-500/15 text-cyan-200'
+                : 'border-white/10 bg-white/[0.04] text-slate-400 hover:text-white'
+                }`}
               title="Bulut katmanı"
             >
               <Cloud className="h-3.5 w-3.5" />
@@ -202,11 +213,10 @@ export default function BottomControlBar({
             <button
               type="button"
               onClick={toggleGraticules}
-              className={`inline-flex shrink-0 items-center gap-1 rounded-xl border px-2 py-1.5 font-semibold transition-colors ${
-                showGraticules
-                  ? 'border-cyan-400/40 bg-cyan-500/15 text-cyan-200'
-                  : 'border-white/10 bg-white/[0.04] text-slate-400 hover:text-white'
-              }`}
+              className={`inline-flex shrink-0 items-center gap-1 rounded-xl border px-2 py-1.5 font-semibold transition-colors ${showGraticules
+                ? 'border-cyan-400/40 bg-cyan-500/15 text-cyan-200'
+                : 'border-white/10 bg-white/[0.04] text-slate-400 hover:text-white'
+                }`}
               title="Enlem/boylam ızgarası"
             >
               <Grid className="h-3.5 w-3.5" />
@@ -215,11 +225,10 @@ export default function BottomControlBar({
             <button
               type="button"
               onClick={toggleAutoRotate}
-              className={`inline-flex shrink-0 items-center gap-1 rounded-xl border px-2 py-1.5 font-semibold transition-colors ${
-                autoRotate
-                  ? 'border-emerald-400/45 bg-emerald-500/20 text-emerald-200'
-                  : 'border-white/10 bg-white/[0.04] text-slate-400 hover:text-white'
-              }`}
+              className={`inline-flex shrink-0 items-center gap-1 rounded-xl border px-2 py-1.5 font-semibold transition-colors ${autoRotate
+                ? 'border-emerald-400/45 bg-emerald-500/20 text-emerald-200'
+                : 'border-white/10 bg-white/[0.04] text-slate-400 hover:text-white'
+                }`}
               title="Otomatik döndürme"
             >
               <RotateCw className="h-3.5 w-3.5" />

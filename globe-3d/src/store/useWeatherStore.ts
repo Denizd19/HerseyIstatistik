@@ -106,9 +106,9 @@ export const useWeatherStore = create<WeatherStoreState>((set) => ({
       radarFrameIndex:
         radarFrames.length > 0
           ? Math.min(
-              state.radarFrameIndex === 0 ? radarFrames.length - 1 : state.radarFrameIndex,
-              radarFrames.length - 1
-            )
+            state.radarFrameIndex === 0 ? radarFrames.length - 1 : state.radarFrameIndex,
+            radarFrames.length - 1
+          )
           : 0,
       sourceStatus: { ...state.sourceStatus, rainRadar: source },
     })),

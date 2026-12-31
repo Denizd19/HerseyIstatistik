@@ -14,6 +14,23 @@ import type {
   SelectedEntity,
 } from '@/services/types';
 
+export type DrawerTabId =
+  | 'overview'
+  | 'atmosphere'
+  | 'radar'
+  | 'disasters'
+  | 'elections-news'
+  | 'layers';
+
+const VALID_DRAWER_TABS = new Set<string>([
+  'overview',
+  'atmosphere',
+  'radar',
+  'disasters',
+  'elections-news',
+  'layers',
+]);
+
 export type TrackedSourceKey =
   | 'earthquakes'
   | 'eonet'
@@ -49,8 +66,10 @@ export interface GlobeStoreState {
   camera: CameraState;
   flyTarget: CameraState | null;
   selectedEntity: SelectedEntity | null;
+  activeDrawerTab: DrawerTabId;
   activeWebcam: LiveWebcamItem | null;
   sourceStatus: Record<TrackedSourceKey, LayerSourceMode>;
+  setActiveDrawerTab: (tab: DrawerTabId) => void;
   toggleLayer: (id: LayerId) => void;
   setProjectionMode: (mode: ProjectionMode) => void;
   toggleProjectionMode: () => void;
@@ -135,6 +154,7 @@ export const useGlobeStore = create<GlobeStoreState>((set) => ({
   camera: DEFAULT_CAMERA,
   flyTarget: null,
   selectedEntity: null,
+  activeDrawerTab: 'overview',
   activeWebcam: null,
   sourceStatus: {
     earthquakes: 'cache',
@@ -190,6 +210,7 @@ export const useGlobeStore = create<GlobeStoreState>((set) => ({
       selectedEntity: entity,
       autoRotate: entity ? false : state.autoRotate,
     })),
+  setActiveDrawerTab: (tab) => set({ activeDrawerTab: tab }),
   openWebcam: (cam) =>
     set({
       activeWebcam: cam,
@@ -210,6 +231,7 @@ export const useGlobeStore = create<GlobeStoreState>((set) => ({
       const altitude = readFiniteNumberParam(params, 'altitude');
       const year = readFiniteNumberParam(params, 'year');
       const mode = params.get('mode');
+      const rawTab = params.get('tab');
       const rawLayers = params.get('layers');
 
       const nextCamera: CameraState = {
@@ -233,6 +255,10 @@ export const useGlobeStore = create<GlobeStoreState>((set) => ({
         camera: nextCamera,
         flyTarget: hasCamParams ? nextCamera : state.flyTarget,
         projectionMode: mode === '2d' ? '2d' : mode === '3d' ? '3d' : state.projectionMode,
+        activeDrawerTab:
+          rawTab && VALID_DRAWER_TABS.has(rawTab)
+            ? (rawTab as DrawerTabId)
+            : state.activeDrawerTab,
         selectedYear: year != null && year >= 1990 && year <= 2026 ? Math.round(year) : state.selectedYear,
         layers: nextLayers,
       };

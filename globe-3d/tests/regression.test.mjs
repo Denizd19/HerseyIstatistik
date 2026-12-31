@@ -367,3 +367,12 @@ test('ISO3_TO_ISO2 kamera otomatik filtrelemesi için ana ülkeleri doğru eşle
   assert.equal(ISO3_TO_ISO2.GBR, 'GB');
   assert.equal(ISO3_TO_ISO2.JPN, 'JP');
 });
+
+test('Deep-Link v2: URL tab parametresi geçerli drawer sekmesini yükler, geçersizi reddeder', () => {
+  useGlobeStore.getState().setActiveDrawerTab('overview');
+  useGlobeStore.getState().hydrateFromUrlParams(new URLSearchParams('tab=elections-news'));
+  assert.equal(useGlobeStore.getState().activeDrawerTab, 'elections-news');
+
+  useGlobeStore.getState().hydrateFromUrlParams(new URLSearchParams('tab=invalid-tab'));
+  assert.equal(useGlobeStore.getState().activeDrawerTab, 'elections-news');
+});

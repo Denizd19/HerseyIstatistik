@@ -288,22 +288,20 @@ export default function FlightRadarView({
             <button
               type="button"
               onClick={() => setRadarMode('2d')}
-              className={`flex items-center gap-1 rounded-md px-2 py-1 ${
-                radarMode === '2d'
-                  ? 'bg-sky-500/25 text-sky-200'
-                  : 'text-slate-400 hover:text-white'
-              }`}
+              className={`flex items-center gap-1 rounded-md px-2 py-1 ${radarMode === '2d'
+                ? 'bg-sky-500/25 text-sky-200'
+                : 'text-slate-400 hover:text-white'
+                }`}
             >
               <MapIcon className="h-3 w-3" /> 2D
             </button>
             <button
               type="button"
               onClick={() => setRadarMode('3d')}
-              className={`flex items-center gap-1 rounded-md px-2 py-1 ${
-                radarMode === '3d'
-                  ? 'bg-cyan-500/25 text-cyan-200'
-                  : 'text-slate-400 hover:text-white'
-              }`}
+              className={`flex items-center gap-1 rounded-md px-2 py-1 ${radarMode === '3d'
+                ? 'bg-cyan-500/25 text-cyan-200'
+                : 'text-slate-400 hover:text-white'
+                }`}
             >
               <Globe2 className="h-3 w-3" /> 3D
             </button>
@@ -385,66 +383,60 @@ export default function FlightRadarView({
             <button
               type="button"
               onClick={() => setShowAirports((v) => !v)}
-              className={`flex items-center gap-1.5 rounded-lg border px-2 py-1.5 ${
-                showAirports
-                  ? 'border-amber-400/40 bg-amber-500/15 text-amber-200'
-                  : 'border-white/10 bg-white/5 text-slate-400'
-              }`}
+              className={`flex items-center gap-1.5 rounded-lg border px-2 py-1.5 ${showAirports
+                ? 'border-amber-400/40 bg-amber-500/15 text-amber-200'
+                : 'border-white/10 bg-white/5 text-slate-400'
+                }`}
             >
               <Building2 className="h-3 w-3" /> Havalimanları
             </button>
             <button
               type="button"
               onClick={() => setShowTrails((v) => !v)}
-              className={`flex items-center gap-1.5 rounded-lg border px-2 py-1.5 ${
-                showTrails
-                  ? 'border-sky-400/40 bg-sky-500/15 text-sky-200'
-                  : 'border-white/10 bg-white/5 text-slate-400'
-              }`}
+              className={`flex items-center gap-1.5 rounded-lg border px-2 py-1.5 ${showTrails
+                ? 'border-sky-400/40 bg-sky-500/15 text-sky-200'
+                : 'border-white/10 bg-white/5 text-slate-400'
+                }`}
             >
               <Plane className="h-3 w-3" /> İrtifa İzleri
             </button>
             <button
               type="button"
               onClick={() => setShowIss((v) => !v)}
-              className={`flex items-center gap-1.5 rounded-lg border px-2 py-1.5 ${
-                showIss
-                  ? 'border-violet-400/40 bg-violet-500/15 text-violet-200'
-                  : 'border-white/10 bg-white/5 text-slate-400'
-              }`}
+              className={`flex items-center gap-1.5 rounded-lg border px-2 py-1.5 ${showIss
+                ? 'border-violet-400/40 bg-violet-500/15 text-violet-200'
+                : 'border-white/10 bg-white/5 text-slate-400'
+                }`}
             >
               <Satellite className="h-3 w-3" /> ISS (25544)
             </button>
             <button
               type="button"
               onClick={() => setShowMaritime((v) => !v)}
-              className={`flex items-center gap-1.5 rounded-lg border px-2 py-1.5 ${
-                showMaritime
-                  ? 'border-teal-400/40 bg-teal-500/15 text-teal-200'
-                  : 'border-white/10 bg-white/5 text-slate-400'
-              }`}
+              className={`flex items-center gap-1.5 rounded-lg border px-2 py-1.5 ${showMaritime
+                ? 'border-teal-400/40 bg-teal-500/15 text-teal-200'
+                : 'border-white/10 bg-white/5 text-slate-400'
+                }`}
             >
               <Ship className="h-3 w-3" /> Deniz (AIS)
             </button>
             <button
               type="button"
               onClick={() => setShowWebcams((v) => !v)}
-              className={`flex items-center gap-1.5 rounded-lg border px-2 py-1.5 ${
-                showWebcams
-                  ? 'border-rose-400/40 bg-rose-500/15 text-rose-200'
-                  : 'border-white/10 bg-white/5 text-slate-400'
-              }`}
+              className={`flex items-center gap-1.5 rounded-lg border px-2 py-1.5 ${showWebcams
+                ? 'border-rose-400/40 bg-rose-500/15 text-rose-200'
+                : 'border-white/10 bg-white/5 text-slate-400'
+                }`}
             >
               <Camera className="h-3 w-3" /> Kameralar
             </button>
             <button
               type="button"
               onClick={() => setShowWindPressure((v) => !v)}
-              className={`flex items-center gap-1.5 rounded-lg border px-2 py-1.5 ${
-                showWindPressure
-                  ? 'border-cyan-400/40 bg-cyan-500/15 text-cyan-200'
-                  : 'border-white/10 bg-white/5 text-slate-400'
-              }`}
+              className={`flex items-center gap-1.5 rounded-lg border px-2 py-1.5 ${showWindPressure
+                ? 'border-cyan-400/40 bg-cyan-500/15 text-cyan-200'
+                : 'border-white/10 bg-white/5 text-slate-400'
+                }`}
             >
               <Wind className="h-3 w-3" /> Rüzgar / hPa
             </button>
@@ -465,11 +457,10 @@ export default function FlightRadarView({
                   setSelectedAirport(ap);
                   setFocusCoord({ lat: ap.lat, lng: ap.lng, zoom: 4.2 });
                 }}
-                className={`rounded-md border px-1.5 py-0.5 font-mono text-[10px] ${
-                  selectedAirport?.iata === ap.iata
-                    ? 'border-amber-400/60 bg-amber-500/20 text-amber-200'
-                    : 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/10'
-                }`}
+                className={`rounded-md border px-1.5 py-0.5 font-mono text-[10px] ${selectedAirport?.iata === ap.iata
+                  ? 'border-amber-400/60 bg-amber-500/20 text-amber-200'
+                  : 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/10'
+                  }`}
               >
                 {ap.iata}
               </button>
@@ -574,11 +565,10 @@ export default function FlightRadarView({
               return (
                 <div
                   key={p.id}
-                  className={`rounded-xl border p-2 ${
-                    isActive
-                      ? 'border-emerald-400/50 bg-emerald-500/10'
-                      : 'border-white/10 bg-white/5'
-                  }`}
+                  className={`rounded-xl border p-2 ${isActive
+                    ? 'border-emerald-400/50 bg-emerald-500/10'
+                    : 'border-white/10 bg-white/5'
+                    }`}
                 >
                   <div className="flex items-center justify-between">
                     <span className="font-semibold text-white">{p.name}</span>
@@ -614,13 +604,12 @@ export default function FlightRadarView({
                 key={c.id}
                 type="button"
                 onClick={() => setCfCategory(c.id)}
-                className={`rounded-md border px-1.5 py-0.5 text-[10px] ${
-                  cfCategory === c.id
-                    ? c.deprecated
-                      ? 'border-rose-400/60 bg-rose-500/20 text-rose-200'
-                      : 'border-orange-400/60 bg-orange-500/20 text-orange-200'
-                    : 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/10'
-                }`}
+                className={`rounded-md border px-1.5 py-0.5 text-[10px] ${cfCategory === c.id
+                  ? c.deprecated
+                    ? 'border-rose-400/60 bg-rose-500/20 text-rose-200'
+                    : 'border-orange-400/60 bg-orange-500/20 text-orange-200'
+                  : 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/10'
+                  }`}
               >
                 {c.label}
               </button>

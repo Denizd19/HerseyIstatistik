@@ -17,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import AtmosphereTab from '@/components/drawer/AtmosphereTab';
+import CountryCompareCard from '@/components/drawer/CountryCompareCard';
 import CountryMinimumWageCard from '@/components/drawer/CountryMinimumWageCard';
 import CountryNewsTab from '@/components/drawer/CountryNewsTab';
 import DisastersTab from '@/components/drawer/DisastersTab';
@@ -44,15 +45,7 @@ import type {
   MaritimeVessel,
   SelectedEntity,
 } from '@/services/types';
-import { useGlobeStore } from '@/store/useGlobeStore';
-
-type DrawerTabId =
-  | 'overview'
-  | 'atmosphere'
-  | 'radar'
-  | 'disasters'
-  | 'elections-news'
-  | 'layers';
+import { useGlobeStore, type DrawerTabId } from '@/store/useGlobeStore';
 
 const DRAWER_TABS: Array<{ id: DrawerTabId; label: string; icon: React.ElementType }> = [
   { id: 'overview', label: 'Genel', icon: LayoutDashboard },
@@ -64,6 +57,7 @@ const DRAWER_TABS: Array<{ id: DrawerTabId; label: string; icon: React.ElementTy
 ];
 
 interface RightDetailDrawerProps {
+  countries?: CountryMacroStat[];
   news: GeopoliticalNewsItem[];
   eonetEvents: EonetEvent[];
   forestHotspots: ForestHotspot[];
@@ -603,6 +597,7 @@ function extractContextCoords(
 }
 
 export default function RightDetailDrawer({
+  countries = [],
   news,
   eonetEvents,
   forestHotspots,
@@ -618,17 +613,15 @@ export default function RightDetailDrawer({
   const selectEntity = useGlobeStore((s) => s.selectEntity);
   const openWebcam = useGlobeStore((s) => s.openWebcam);
   const sourceStatus = useGlobeStore((s) => s.sourceStatus);
-
-  const [activeTab, setActiveTab] = useState<DrawerTabId>('overview');
+  const activeTab = useGlobeStore((s) => s.activeDrawerTab);
+  const setActiveTab = useGlobeStore((s) => s.setActiveDrawerTab);
 
   useEffect(() => {
     if (!selectedEntity) return;
     if (selectedEntity.type === 'weatherPoint') {
       setActiveTab('atmosphere');
-    } else {
-      setActiveTab('overview');
     }
-  }, [selectedEntity]);
+  }, [selectedEntity, setActiveTab]);
 
   const countryNews = useMemo(() => {
     if (selectedEntity?.type !== 'country') return [];
@@ -799,6 +792,11 @@ export default function RightDetailDrawer({
           </div>
           <CountryLiveBox country={selectedEntity.data} />
           <CountryMinimumWageCard iso3={selectedEntity.data.iso3} />
+          <CountryCompareCard
+            primary={selectedEntity.data}
+            countries={countries}
+            connectivityData={connectivityData}
+          />
           <div className="space-y-1.5 text-xs tabular-nums">
             <div className="flex justify-between rounded-lg bg-white/[0.04] px-3 py-2">
               <span className="text-slate-400">Doğum / Ölüm Oranı</span>

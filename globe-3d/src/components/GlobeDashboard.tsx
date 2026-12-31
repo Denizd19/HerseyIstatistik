@@ -3,7 +3,9 @@
 import React, { useEffect, useState } from 'react';
 import dynamic from 'next/dynamic';
 import BottomControlBar from './BottomControlBar';
+import CommandPaletteModal from './CommandPaletteModal';
 import EpidemicLegend from './EpidemicLegend';
+import GlobalBriefingModal from './GlobalBriefingModal';
 import GlobeErrorBoundary from './GlobeErrorBoundary';
 import LandingModePicker, { PROJECTION_PREF_KEY } from './LandingModePicker';
 import LeftLayerPanel from './LeftLayerPanel';
@@ -101,6 +103,9 @@ export default function GlobeDashboard() {
   const [cameras, setCameras] = useState<LiveWebcamItem[]>(PUBLIC_WEBCAMS);
   const [streamStatus, setStreamStatus] = useState<StreamConnectionStatus>('fallback');
   const [activeTab, setActiveTab] = useState<TopWorkspaceTab>('overview');
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [briefingOpen, setBriefingOpen] = useState(false);
+  const [deepLinkDone, setDeepLinkDone] = useState({ country: false, cam: false });
   const [showModePicker, setShowModePicker] = useState(false);
   const [modeChecked, setModeChecked] = useState(false);
   const [flightMeta, setFlightMeta] = useState<{
@@ -131,6 +136,55 @@ export default function GlobeDashboard() {
   const hydrateFromUrlParams = useGlobeStore((s) => s.hydrateFromUrlParams);
   const camera = useGlobeStore((s) => s.camera);
   const layers = useGlobeStore((s) => s.layers);
+  const selectedEntity = useGlobeStore((s) => s.selectedEntity);
+  const activeDrawerTab = useGlobeStore((s) => s.activeDrawerTab);
+  const activeWebcam = useGlobeStore((s) => s.activeWebcam);
+  const selectEntity = useGlobeStore((s) => s.selectEntity);
+  const openWebcam = useGlobeStore((s) => s.openWebcam);
+  const flyTo = useGlobeStore((s) => s.flyTo);
+
+  // Global Ctrl+K / Cmd+K shortcut for Command Palette
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteOpen((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  // Deep-Link v2 hydration for ?country=<ISO3> and ?cam=<cameraId> once data arrives
+  useEffect(() => {
+    if (deepLinkDone.country || countries.length === 0) return;
+    const iso = new URLSearchParams(window.location.search).get('country')?.trim().toUpperCase();
+    if (!iso) {
+      setDeepLinkDone((p) => ({ ...p, country: true }));
+      return;
+    }
+    const hit = countries.find((c) => c.iso3.toUpperCase() === iso);
+    if (hit) {
+      selectEntity({ type: 'country', data: hit });
+      flyTo({ lat: hit.lat, lng: hit.lng, altitude: 1.25 });
+    }
+    setDeepLinkDone((p) => ({ ...p, country: true }));
+  }, [countries, deepLinkDone.country, selectEntity, flyTo]);
+
+  useEffect(() => {
+    if (deepLinkDone.cam || cameras.length === 0) return;
+    const camId = new URLSearchParams(window.location.search).get('cam')?.trim();
+    if (!camId) {
+      setDeepLinkDone((p) => ({ ...p, cam: true }));
+      return;
+    }
+    const hit = cameras.find((c) => c.id === camId);
+    if (hit) {
+      openWebcam(hit);
+      flyTo({ lat: hit.lat, lng: hit.lng, altitude: 0.6 });
+    }
+    setDeepLinkDone((p) => ({ ...p, cam: true }));
+  }, [cameras, deepLinkDone.cam, openWebcam, flyTo]);
 
   // Hydrate initial view, mode, year & layers from URL query params or localStorage
   useEffect(() => {
@@ -177,10 +231,22 @@ export default function GlobeDashboard() {
           .map(([k]) => k)
           .join(',')
       );
+      if (selectedEntity?.type === 'country') {
+        url.searchParams.set('country', selectedEntity.data.iso3);
+        url.searchParams.set('tab', activeDrawerTab);
+      } else {
+        url.searchParams.delete('country');
+        url.searchParams.delete('tab');
+      }
+      if (activeWebcam) {
+        url.searchParams.set('cam', activeWebcam.id);
+      } else {
+        url.searchParams.delete('cam');
+      }
       window.history.replaceState(null, '', url.toString());
     }, 350);
     return () => clearTimeout(timer);
-  }, [modeChecked, showModePicker, projectionMode, selectedYear, camera, layers]);
+  }, [modeChecked, showModePicker, projectionMode, selectedYear, camera, layers, selectedEntity, activeDrawerTab, activeWebcam]);
 
   // Historical Time-Lapse autoplay (1990..2026)
   useEffect(() => {
@@ -640,6 +706,7 @@ export default function GlobeDashboard() {
             vessels={vessels}
           />
           <RightDetailDrawer
+            countries={countries}
             news={news}
             eonetEvents={eonetEvents}
             forestHotspots={forestHotspots}
@@ -682,8 +749,27 @@ export default function GlobeDashboard() {
         streamStatus={streamStatus}
         activeTab={activeTab}
         onSelectTab={setActiveTab}
+        onOpenCommandPalette={() => setPaletteOpen(true)}
+        onOpenBriefing={() => setBriefingOpen(true)}
       />
       <WebcamPreviewModal cameras={cameras} />
+      <CommandPaletteModal
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        countries={countries}
+        flights={flights}
+        cameras={cameras}
+        cables={cables}
+        earthquakes={earthquakes}
+      />
+      <GlobalBriefingModal
+        open={briefingOpen}
+        onClose={() => setBriefingOpen(false)}
+        earthquakes={earthquakes}
+        eonetEvents={eonetEvents}
+        flightCount={flights.length}
+        aurora={aurora}
+      />
       {showModePicker && (
         <LandingModePicker
           onSelect={(mode, remember) => {
