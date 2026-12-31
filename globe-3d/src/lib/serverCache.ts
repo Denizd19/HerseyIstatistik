@@ -5,6 +5,7 @@ interface CacheEntry<T> {
 }
 
 const memoryStore = new Map<string, CacheEntry<unknown>>();
+const inFlightRequests = new Map<string, Promise<unknown>>();
 const MAX_CACHE_ENTRIES = 1_000;
 
 export function getCached<T>(key: string): { data: T; cachedAt: number } | null {
@@ -15,6 +16,41 @@ export function getCached<T>(key: string): { data: T; cachedAt: number } | null 
     return null;
   }
   return { data: entry.data, cachedAt: entry.cachedAt };
+}
+
+/**
+ * Singleflight TTL cache: coalesces concurrent cold-cache requests for the same key
+ * into a single upstream fetch to prevent thundering-herd bursts.
+ */
+export async function getOrFetchCached<T>(
+  key: string,
+  ttlMs: number,
+  fetcher: () => Promise<T>
+): Promise<{ data: T; cachedAt: number; fromCache: boolean }> {
+  const hit = getCached<T>(key);
+  if (hit) {
+    return { data: hit.data, cachedAt: hit.cachedAt, fromCache: true };
+  }
+
+  const existing = inFlightRequests.get(key) as Promise<T> | undefined;
+  if (existing) {
+    const data = await existing;
+    return { data, cachedAt: Date.now(), fromCache: true };
+  }
+
+  const promise = (async () => {
+    try {
+      const data = await fetcher();
+      setCached(key, data, ttlMs);
+      return data;
+    } finally {
+      inFlightRequests.delete(key);
+    }
+  })();
+
+  inFlightRequests.set(key, promise);
+  const data = await promise;
+  return { data, cachedAt: Date.now(), fromCache: false };
 }
 
 export function setCached<T>(key: string, data: T, ttlMs: number): void {

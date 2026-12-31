@@ -6,19 +6,28 @@ import {
   ExternalLink,
   GripHorizontal,
   Loader2,
+  RefreshCw,
   RotateCcw,
   SkipForward,
   X,
 } from 'lucide-react';
 import type Hls from 'hls.js';
+import type { LiveWebcamItem } from '@/services/types';
 import { PUBLIC_WEBCAMS } from '@/services/webcamService';
 import { useGlobeStore } from '@/store/useGlobeStore';
 
-type PlayerState = 'loading' | 'playing' | 'error';
+type PlayerState = 'loading' | 'playing' | 'fallback_still' | 'error';
 
 const LOAD_TIMEOUT_MS = 10_000;
+const STILL_REFRESH_SEC = 15;
 
-export default function WebcamPreviewModal() {
+interface WebcamPreviewModalProps {
+  cameras?: LiveWebcamItem[];
+}
+
+export default function WebcamPreviewModal({
+  cameras = PUBLIC_WEBCAMS,
+}: WebcamPreviewModalProps) {
   const activeWebcam = useGlobeStore((s) => s.activeWebcam);
   const openWebcam = useGlobeStore((s) => s.openWebcam);
   const closeWebcam = useGlobeStore((s) => s.closeWebcam);
@@ -28,6 +37,8 @@ export default function WebcamPreviewModal() {
   const [playerState, setPlayerState] = useState<PlayerState>('loading');
   const [errorMsg, setErrorMsg] = useState<string>('');
   const [retryKey, setRetryKey] = useState(0);
+  const [stillTick, setStillTick] = useState(() => Date.now());
+  const [countdown, setCountdown] = useState(STILL_REFRESH_SEC);
 
   const [pos, setPos] = useState({ x: 24, y: 120 });
   const dragRef = useRef<{ active: boolean; dx: number; dy: number }>({
@@ -36,30 +47,79 @@ export default function WebcamPreviewModal() {
     dy: 0,
   });
 
+  const pool = cameras.length > 0 ? cameras : PUBLIC_WEBCAMS;
+
   const switchToNextCamera = () => {
-    if (!activeWebcam || PUBLIC_WEBCAMS.length === 0) return;
-    const idx = PUBLIC_WEBCAMS.findIndex((c) => c.id === activeWebcam.id);
-    const next = PUBLIC_WEBCAMS[(idx + 1) % PUBLIC_WEBCAMS.length]!;
+    if (!activeWebcam || pool.length === 0) return;
+    const idx = pool.findIndex((c) => c.id === activeWebcam.id);
+    const next = pool[(idx + 1) % pool.length]!;
     openWebcam(next);
   };
 
+  // Auto-refresh timer for still cameras (and HLS fallback stills)
   useEffect(() => {
-    if (!activeWebcam || !videoRef.current) return;
+    if (!activeWebcam) return;
+    const isStillMode =
+      activeWebcam.streamType === 'still' || playerState === 'fallback_still';
+    if (!isStillMode) return;
+
+    setCountdown(STILL_REFRESH_SEC);
+    const timer = setInterval(() => {
+      setCountdown((prev) => {
+        if (prev <= 1) {
+          setStillTick(Date.now());
+          return STILL_REFRESH_SEC;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [activeWebcam, playerState]);
+
+  // HLS video loader (only when streamType === 'hls')
+  useEffect(() => {
+    if (!activeWebcam) return;
+
+    if (activeWebcam.streamType === 'still') {
+      setPlayerState('loading');
+      setErrorMsg('');
+      setStillTick(Date.now());
+      return;
+    }
+
+    if (activeWebcam.streamType === 'embed') {
+      const isYoutubeEmbed = activeWebcam.streamUrl.includes('youtube-nocookie.com/embed/');
+      setPlayerState(isYoutubeEmbed ? 'playing' : 'error');
+      setErrorMsg(
+        isYoutubeEmbed
+          ? ''
+          : 'Bu belediye/şehir kamerası harici portalda yayınlanıyor; aşağıdaki kaynak bağlantısından açabilirsiniz.'
+      );
+      return;
+    }
+
+    if (!videoRef.current) return;
     const video = videoRef.current;
     let cancelled = false;
 
     setPlayerState('loading');
     setErrorMsg('');
 
+    const failToStillOrError = (reason: string) => {
+      if (cancelled) return;
+      if (activeWebcam.previewUrl) {
+        setPlayerState('fallback_still');
+        setStillTick(Date.now());
+        setErrorMsg('');
+      } else {
+        setPlayerState('error');
+        setErrorMsg(reason);
+      }
+    };
+
     const timeoutId = setTimeout(() => {
       if (!cancelled) {
-        setPlayerState((prev) => {
-          if (prev === 'loading') {
-            setErrorMsg('Yayın zaman aşımına uğradı. Sıradaki aktif kameraya geçebilirsiniz.');
-            return 'error';
-          }
-          return prev;
-        });
+        failToStillOrError('HLS yayını zaman aşımına uğradı.');
       }
     }, LOAD_TIMEOUT_MS);
 
@@ -70,10 +130,8 @@ export default function WebcamPreviewModal() {
     };
 
     const onVideoError = () => {
-      if (cancelled) return;
       clearTimeout(timeoutId);
-      setPlayerState('error');
-      setErrorMsg('HLS video akışı şu an oynatılamıyor veya CORS engeline takıldı.');
+      failToStillOrError('HLS video akışı şu an oynatılamıyor.');
     };
 
     video.addEventListener('playing', onPlaying);
@@ -82,8 +140,6 @@ export default function WebcamPreviewModal() {
 
     const initHls = async () => {
       const streamUrl = activeWebcam.streamUrl;
-
-      // Native HLS (Safari / iOS)
       if (video.canPlayType('application/vnd.apple.mpegurl')) {
         video.src = streamUrl;
         void video.play().catch(() => {});
@@ -95,8 +151,8 @@ export default function WebcamPreviewModal() {
         if (cancelled) return;
 
         if (!HlsMod.isSupported()) {
-          setPlayerState('error');
-          setErrorMsg('Bu tarayıcıda HLS (.m3u8) oynatma desteklenmiyor.');
+          clearTimeout(timeoutId);
+          failToStillOrError('Bu tarayıcıda HLS (.m3u8) oynatma desteklenmiyor.');
           return;
         }
 
@@ -113,8 +169,7 @@ export default function WebcamPreviewModal() {
           clearTimeout(timeoutId);
           hls.destroy();
           hlsRef.current = null;
-          setPlayerState('error');
-          setErrorMsg('Canlı yayın akışına ulaşılamadı (sunucu çevrimdışı veya ağ hatası).');
+          failToStillOrError('Canlı HLS akışına ulaşılamadı.');
         });
 
         hls.loadSource(streamUrl);
@@ -123,11 +178,8 @@ export default function WebcamPreviewModal() {
           if (!cancelled) void video.play().catch(() => {});
         });
       } catch {
-        if (!cancelled) {
-          clearTimeout(timeoutId);
-          setPlayerState('error');
-          setErrorMsg('HLS oynatıcı başlatılamadı.');
-        }
+        clearTimeout(timeoutId);
+        failToStillOrError('HLS oynatıcı başlatılamadı.');
       }
     };
 
@@ -171,10 +223,25 @@ export default function WebcamPreviewModal() {
     dragRef.current.active = false;
   };
 
+  const isStillVisible =
+    activeWebcam.streamType === 'still' || playerState === 'fallback_still';
+  const isYoutubeEmbed =
+    activeWebcam.streamType === 'embed' &&
+    activeWebcam.streamUrl.includes('youtube-nocookie.com/embed/');
+
+  const modeLabel =
+    activeWebcam.streamType === 'hls' && playerState !== 'fallback_still'
+      ? 'HLS CANLI'
+      : isStillVisible
+      ? `ANLIK KARE (${countdown}s)`
+      : '24/7 ŞEHİR';
+
+  const frameProxyUrl = `/api/cameras/frame?id=${encodeURIComponent(activeWebcam.id)}&t=${stillTick}`;
+
   return (
     <div
       style={{ left: pos.x, top: pos.y }}
-      className="glass-hud fixed z-40 w-[352px] max-w-[92vw] overflow-hidden rounded-2xl border border-rose-500/40 shadow-2xl"
+      className="glass-hud fixed z-40 w-[368px] max-w-[92vw] overflow-hidden rounded-2xl border border-rose-500/40 shadow-2xl"
     >
       <div
         onPointerDown={onPointerDown}
@@ -185,11 +252,9 @@ export default function WebcamPreviewModal() {
         <div className="flex min-w-0 items-center gap-2">
           <GripHorizontal className="h-4 w-4 shrink-0 text-slate-400" />
           <div className="min-w-0">
-            <div className="truncate text-xs font-bold text-white">
-              {activeWebcam.title}
-            </div>
+            <div className="truncate text-xs font-bold text-white">{activeWebcam.title}</div>
             <div className="truncate text-[10px] text-rose-300">
-              ● HLS CANLI • {activeWebcam.city}, {activeWebcam.country}
+              ● {modeLabel} • {activeWebcam.city}, {activeWebcam.countryName}
             </div>
           </div>
         </div>
@@ -204,27 +269,75 @@ export default function WebcamPreviewModal() {
       </div>
 
       <div className="relative aspect-video w-full bg-black">
-        <video
-          ref={videoRef}
-          className="h-full w-full object-cover"
-          playsInline
-          muted
-          autoPlay
-          controls
-        />
+        {activeWebcam.streamType === 'hls' && playerState !== 'fallback_still' && (
+          <video
+            ref={videoRef}
+            className="h-full w-full object-cover"
+            playsInline
+            muted
+            autoPlay
+            controls
+          />
+        )}
+
+        {isStillVisible && playerState !== 'error' && (
+          <>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={frameProxyUrl}
+              alt={activeWebcam.title}
+              onLoad={() => {
+                if (activeWebcam.streamType === 'still') setPlayerState('playing');
+              }}
+              onError={() => {
+                setPlayerState('error');
+                setErrorMsg(
+                  'Kamera görüntüsü şu an erişilemiyor (UNAVAILABLE). Operatör kaynağından kontrol edebilirsiniz.'
+                );
+              }}
+              className="h-full w-full object-cover"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                setStillTick(Date.now());
+                setCountdown(STILL_REFRESH_SEC);
+              }}
+              className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-lg bg-black/70 px-2 py-1 font-mono text-[10px] text-cyan-200 hover:bg-black/90"
+              title="Kareyi Şimdi Yenile"
+            >
+              <RefreshCw className="h-3 w-3" /> {countdown}s
+            </button>
+          </>
+        )}
+
+        {isYoutubeEmbed && (
+          <iframe
+            src={activeWebcam.streamUrl}
+            title={activeWebcam.title}
+            allow="autoplay; encrypted-media; picture-in-picture"
+            referrerPolicy="strict-origin-when-cross-origin"
+            className="h-full w-full border-0"
+          />
+        )}
 
         {playerState === 'loading' && (
           <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#030712]/80 text-xs text-slate-200">
             <Loader2 className="h-6 w-6 animate-spin text-cyan-400" />
-            <span className="mt-2">HLS yayını bağlanıyor...</span>
+            <span className="mt-2">Canlı kamera görüntüsü yükleniyor...</span>
           </div>
         )}
 
         {playerState === 'error' && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 bg-[#030712]/92 p-4 text-center">
-            <AlertCircle className="h-6 w-6 text-rose-400" />
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-[#030712]/94 p-4 text-center">
+            <div className="inline-flex items-center gap-1 rounded border border-rose-400/40 bg-rose-500/15 px-2 py-0.5 font-mono text-[9px] font-bold text-rose-300">
+              <AlertCircle className="h-3 w-3" /> UNAVAILABLE
+            </div>
             <p className="text-[11px] leading-snug text-slate-200">{errorMsg}</p>
-            <div className="flex items-center gap-2">
+            <div className="text-[10px] text-slate-400">
+              Operatör: {activeWebcam.provider} ({activeWebcam.attribution})
+            </div>
+            <div className="flex items-center gap-2 pt-1">
               <button
                 type="button"
                 onClick={() => setRetryKey((k) => k + 1)}
@@ -260,10 +373,11 @@ export default function WebcamPreviewModal() {
           href={activeWebcam.sourceUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex items-center gap-1 text-[10px] text-cyan-300 hover:text-cyan-200"
+          className="inline-flex items-center gap-1 truncate text-[10px] text-cyan-300 hover:text-cyan-200"
+          title={activeWebcam.attribution}
         >
-          <span>{activeWebcam.provider ?? 'Kaynağı Aç'}</span>
-          <ExternalLink className="h-3 w-3" />
+          <span className="truncate">{activeWebcam.provider}</span>
+          <ExternalLink className="h-3 w-3 shrink-0" />
         </a>
       </div>
     </div>

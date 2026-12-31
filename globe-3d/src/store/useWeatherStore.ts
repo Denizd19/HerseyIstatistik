@@ -54,7 +54,7 @@ export const useWeatherStore = create<WeatherStoreState>((set) => ({
   tempMetric: 'temp',
   radarHost: 'https://tilecache.rainviewer.com',
   radarFrames: [],
-  owmAvailable: Boolean(process.env.NEXT_PUBLIC_OWM_API_KEY),
+  owmAvailable: false,
   sourceStatus: {
     rainRadar: 'cache',
     clouds: 'cache',

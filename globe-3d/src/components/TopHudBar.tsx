@@ -1,7 +1,9 @@
 'use client';
 
-import React, { useEffect, useRef } from 'react';
-import { Globe2, Plane } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
+import { Globe2, Map as MapIcon, Plane, Sparkles } from 'lucide-react';
+import { PROJECTION_PREF_KEY } from './LandingModePicker';
 import {
   deterministicDemographyEngine,
   type DemographyAnchor,
@@ -47,8 +49,20 @@ export default function TopHudBar({
   const emailsRef = useRef<HTMLSpanElement>(null);
   const searchesRef = useRef<HTMLSpanElement>(null);
   const netEnergyRef = useRef<HTMLSpanElement>(null);
+  const [showAllCounters, setShowAllCounters] = useState(false);
 
   const showDemography = useGlobeStore((s) => s.layers.demography);
+  const projectionMode = useGlobeStore((s) => s.projectionMode);
+  const setProjectionMode = useGlobeStore((s) => s.setProjectionMode);
+
+  const handleProjectionSwitch = (mode: '3d' | '2d') => {
+    setProjectionMode(mode);
+    try {
+      window.localStorage.setItem(PROJECTION_PREF_KEY, mode);
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   useEffect(() => {
     if (!showDemography) return;
@@ -154,6 +168,51 @@ export default function TopHudBar({
             {flightCount.toLocaleString('tr-TR')}
           </span>
         </button>
+
+        <Link
+          href="/ai"
+          className="flex items-center gap-1 rounded-xl border border-violet-400/35 bg-violet-500/15 px-2.5 py-1.5 text-violet-200 transition hover:bg-violet-500/25"
+          title="Küresel İstatistik & Haber AI Analizcisi"
+        >
+          <Sparkles className="h-3.5 w-3.5 text-violet-300" />
+          AI Analiz
+        </Link>
+
+        <div className="mx-0.5 h-5 w-px bg-white/15" />
+
+        {/* Always-visible 3D Globe <-> 2D Map Switcher */}
+        <div
+          role="group"
+          aria-label="3D ve 2D Harita Geçişi"
+          className="flex items-center rounded-xl border border-white/10 bg-slate-900/75 p-0.5 text-[10px]"
+        >
+          <button
+            type="button"
+            onClick={() => handleProjectionSwitch('3d')}
+            className={`flex items-center gap-1 rounded-lg px-2 py-1 font-semibold transition ${
+              projectionMode === '3d'
+                ? 'bg-cyan-500/25 text-cyan-200'
+                : 'text-slate-400 hover:text-white'
+            }`}
+            title="3D Dünya Küresi"
+          >
+            <Globe2 className="h-3 w-3" />
+            3D Küre
+          </button>
+          <button
+            type="button"
+            onClick={() => handleProjectionSwitch('2d')}
+            className={`flex items-center gap-1 rounded-lg px-2 py-1 font-semibold transition ${
+              projectionMode === '2d'
+                ? 'bg-emerald-500/25 text-emerald-200'
+                : 'text-slate-400 hover:text-white'
+            }`}
+            title="2D Düz Harita"
+          >
+            <MapIcon className="h-3 w-3" />
+            2D Harita
+          </button>
+        </div>
       </nav>
 
       {/* Worldometer + Internet Live Stats Ticker */}
@@ -161,7 +220,15 @@ export default function TopHudBar({
         {showDemography && (
           <>
             <div className="shrink-0">
-              <div className="text-[9px] uppercase tracking-wider text-slate-400">Dünya Nüfusu</div>
+              <div className="flex items-center gap-1 text-[9px] uppercase tracking-wider text-slate-400">
+                <span>Dünya Nüfusu</span>
+                <span
+                  title="UN WPP / World Bank yıllık oranlarından deterministik model"
+                  className="rounded border border-violet-400/40 bg-violet-500/15 px-1 font-mono text-[8px] font-bold text-violet-300"
+                >
+                  MODEL
+                </span>
+              </div>
               <span ref={popRef} className="font-mono font-bold text-white" />
             </div>
             <div className="h-5 w-px shrink-0 bg-white/10" />
@@ -173,40 +240,50 @@ export default function TopHudBar({
               <div className="text-[9px] uppercase tracking-wider text-slate-400">Bugün Ölen</div>
               <span ref={deathRef} className="font-mono font-bold text-rose-400" />
             </div>
-            <div className="h-5 w-px shrink-0 bg-white/10" />
-            <div className="shrink-0">
-              <div className="text-[9px] uppercase tracking-wider text-slate-400">CO₂ (Ton)</div>
-              <span ref={co2Ref} className="font-mono font-bold text-amber-300" />
+            <div className={showAllCounters ? 'contents' : 'hidden 2xl:contents'}>
+              <div className="h-5 w-px shrink-0 bg-white/10" />
+              <div className="shrink-0">
+                <div className="text-[9px] uppercase tracking-wider text-slate-400">CO₂ (Ton)</div>
+                <span ref={co2Ref} className="font-mono font-bold text-amber-300" />
+              </div>
+              <div className="shrink-0">
+                <div className="text-[9px] uppercase tracking-wider text-slate-400">Enerji (MWh)</div>
+                <span ref={energyRef} className="font-mono font-bold text-orange-300" />
+              </div>
+              <div className="shrink-0">
+                <div className="text-[9px] uppercase tracking-wider text-slate-400">Orman (Ha)</div>
+                <span ref={forestRef} className="font-mono font-bold text-rose-300" />
+              </div>
+              <div className="shrink-0">
+                <div className="text-[9px] uppercase tracking-wider text-slate-400">Su (Ml. L)</div>
+                <span ref={waterRef} className="font-mono font-bold text-cyan-300" />
+              </div>
+              <div className="h-5 w-px shrink-0 bg-white/10" />
+              <div className="shrink-0">
+                <div className="text-[9px] uppercase tracking-wider text-slate-400">İnternet Kullanıcısı</div>
+                <span ref={netUsersRef} className="font-mono font-bold text-sky-300" />
+              </div>
+              <div className="shrink-0">
+                <div className="text-[9px] uppercase tracking-wider text-slate-400">E-Posta (Günlük)</div>
+                <span ref={emailsRef} className="font-mono font-bold text-violet-300" />
+              </div>
+              <div className="shrink-0">
+                <div className="text-[9px] uppercase tracking-wider text-slate-400">Arama (Günlük)</div>
+                <span ref={searchesRef} className="font-mono font-bold text-teal-300" />
+              </div>
+              <div className="shrink-0">
+                <div className="text-[9px] uppercase tracking-wider text-slate-400">İnternet Enerji (MWh)</div>
+                <span ref={netEnergyRef} className="font-mono font-bold text-amber-200" />
+              </div>
             </div>
-            <div className="shrink-0">
-              <div className="text-[9px] uppercase tracking-wider text-slate-400">Enerji (MWh)</div>
-              <span ref={energyRef} className="font-mono font-bold text-orange-300" />
-            </div>
-            <div className="shrink-0">
-              <div className="text-[9px] uppercase tracking-wider text-slate-400">Orman (Ha)</div>
-              <span ref={forestRef} className="font-mono font-bold text-rose-300" />
-            </div>
-            <div className="shrink-0">
-              <div className="text-[9px] uppercase tracking-wider text-slate-400">Su (Ml. L)</div>
-              <span ref={waterRef} className="font-mono font-bold text-cyan-300" />
-            </div>
-            <div className="h-5 w-px shrink-0 bg-white/10" />
-            <div className="shrink-0">
-              <div className="text-[9px] uppercase tracking-wider text-slate-400">İnternet Kullanıcısı</div>
-              <span ref={netUsersRef} className="font-mono font-bold text-sky-300" />
-            </div>
-            <div className="shrink-0">
-              <div className="text-[9px] uppercase tracking-wider text-slate-400">E-Posta (Günlük)</div>
-              <span ref={emailsRef} className="font-mono font-bold text-violet-300" />
-            </div>
-            <div className="shrink-0">
-              <div className="text-[9px] uppercase tracking-wider text-slate-400">Arama (Günlük)</div>
-              <span ref={searchesRef} className="font-mono font-bold text-teal-300" />
-            </div>
-            <div className="shrink-0">
-              <div className="text-[9px] uppercase tracking-wider text-slate-400">İnternet Enerji (MWh)</div>
-              <span ref={netEnergyRef} className="font-mono font-bold text-amber-200" />
-            </div>
+            <button
+              type="button"
+              onClick={() => setShowAllCounters((v) => !v)}
+              className="shrink-0 rounded-lg border border-white/10 bg-white/[0.04] px-2 py-1 font-mono text-[9px] font-semibold text-slate-300 hover:border-cyan-400/40 hover:text-cyan-200 2xl:hidden"
+              title="İkincil çevre ve internet sayaçlarını göster/gizle"
+            >
+              {showAllCounters ? 'Özet' : '+8 Sayaç'}
+            </button>
             <div className="h-5 w-px shrink-0 bg-white/10" />
           </>
         )}

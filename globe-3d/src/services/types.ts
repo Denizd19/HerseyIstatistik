@@ -323,17 +323,29 @@ export interface GeopoliticalNewsItem {
   simulated?: boolean;
 }
 
+export type CameraStreamType = 'hls' | 'still' | 'embed';
+export type CameraCategory = 'city' | 'traffic' | 'nature' | 'coastal' | 'weather';
+export type CameraStatus = 'LIVE' | 'CACHED' | 'UNAVAILABLE';
+
 export interface LiveWebcamItem {
   id: string;
   title: string;
-  city: string;
+  countryCode: string;
+  countryName: string;
+  /** Backwards-compatible alias for countryName */
   country: string;
-  category: 'Sehir' | 'Doga' | 'Uzay';
+  city: string;
   lat: number;
   lng: number;
+  streamType: CameraStreamType;
   streamUrl: string;
+  previewUrl: string;
   sourceUrl: string;
-  provider?: string;
+  category: CameraCategory;
+  provider: string;
+  attribution: string;
+  status: CameraStatus;
+  lastVerified: string;
 }
 
 export interface PointWeatherHourlyPoint {
@@ -372,6 +384,8 @@ export interface PointWeatherData {
   visibilityKm: number | null;
   uvIndex: number;
   timezone: string;
+  sunrise?: string | null;
+  sunset?: string | null;
   weatherCode: number;
   conditionTr: string;
   hourly: PointWeatherHourlyPoint[];

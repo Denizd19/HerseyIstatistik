@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Activity,
   CalendarDays,
   CloudSun,
   ExternalLink,
@@ -16,35 +17,49 @@ import {
   X,
 } from 'lucide-react';
 import AtmosphereTab from '@/components/drawer/AtmosphereTab';
+import CountryMinimumWageCard from '@/components/drawer/CountryMinimumWageCard';
 import CountryNewsTab from '@/components/drawer/CountryNewsTab';
+import DisastersTab from '@/components/drawer/DisastersTab';
 import Elections2027Tab from '@/components/drawer/Elections2027Tab';
 import LayersCamerasTab from '@/components/drawer/LayersCamerasTab';
+import RadarSummaryTab from '@/components/drawer/RadarSummaryTab';
+import { SectionErrorBoundary } from '@/components/GlobeErrorBoundary';
 import ProvenanceBadge, { mapSourceModeToProvenance } from '@/components/ProvenanceBadge';
 import { DISEASE_VISUAL_META } from '@/layers/epidemicLayer';
 import { classifyFlightCallsign, FLIGHT_CATEGORY_META } from '@/lib/flightClassifier';
+import { ISO3_TO_ISO2 } from '@/lib/newsDedupe';
 import { deterministicDemographyEngine } from '@/services/demographyCounterService';
 import { fetchFlightEnrichment } from '@/services/flightService';
 import { fetchPointWeather } from '@/services/weather/pointWeatherService';
 import type {
   ConnectivityPayload,
   CountryMacroStat,
+  EarthquakeEvent,
   EonetEvent,
   FlightEnrichmentData,
   FlightTrack,
   ForestHotspot,
   GeopoliticalNewsItem,
   LiveWebcamItem,
+  MaritimeVessel,
   SelectedEntity,
 } from '@/services/types';
 import { useGlobeStore } from '@/store/useGlobeStore';
 
-type DrawerTabId = 'overview' | 'atmosphere' | 'news' | 'elections' | 'layers';
+type DrawerTabId =
+  | 'overview'
+  | 'atmosphere'
+  | 'radar'
+  | 'disasters'
+  | 'elections-news'
+  | 'layers';
 
 const DRAWER_TABS: Array<{ id: DrawerTabId; label: string; icon: React.ElementType }> = [
   { id: 'overview', label: 'Genel', icon: LayoutDashboard },
   { id: 'atmosphere', label: 'Atmosfer', icon: CloudSun },
-  { id: 'news', label: 'Haberler', icon: Newspaper },
-  { id: 'elections', label: '2027', icon: CalendarDays },
+  { id: 'radar', label: 'Radar', icon: Plane },
+  { id: 'disasters', label: 'Afetler', icon: Activity },
+  { id: 'elections-news', label: '2027/Hbr', icon: CalendarDays },
   { id: 'layers', label: 'Katman', icon: Layers },
 ];
 
@@ -52,8 +67,13 @@ interface RightDetailDrawerProps {
   news: GeopoliticalNewsItem[];
   eonetEvents: EonetEvent[];
   forestHotspots: ForestHotspot[];
+  earthquakes?: EarthquakeEvent[];
+  earthquakeBbox?: number[] | null;
+  flights?: FlightTrack[];
+  vessels?: MaritimeVessel[];
   cameras?: LiveWebcamItem[];
   connectivityData?: ConnectivityPayload | null;
+  onOpenStandaloneRadar?: () => void;
 }
 
 const AIRCRAFT_PHOTOS = [
@@ -586,8 +606,13 @@ export default function RightDetailDrawer({
   news,
   eonetEvents,
   forestHotspots,
+  earthquakes = [],
+  earthquakeBbox = null,
+  flights = [],
+  vessels = [],
   cameras = [],
   connectivityData = null,
+  onOpenStandaloneRadar,
 }: RightDetailDrawerProps) {
   const selectedEntity = useGlobeStore((s) => s.selectedEntity);
   const selectEntity = useGlobeStore((s) => s.selectEntity);
@@ -676,10 +701,10 @@ export default function RightDetailDrawer({
         </button>
       </div>
 
-      {/* 5-Tab Navigation Bar */}
+      {/* 6-Tab Navigation Bar */}
       <nav
         aria-label="Detay Sekmeleri"
-        className="grid grid-cols-5 gap-1 rounded-xl border border-white/10 bg-white/[0.03] p-1"
+        className="grid grid-cols-6 gap-1 rounded-xl border border-white/10 bg-white/[0.03] p-1"
       >
         {DRAWER_TABS.map(({ id, label, icon: Icon }) => {
           const isCurrent = activeTab === id;
@@ -688,7 +713,7 @@ export default function RightDetailDrawer({
               key={id}
               type="button"
               onClick={() => setActiveTab(id)}
-              className={`flex flex-col items-center justify-center gap-0.5 rounded-lg py-1.5 text-[9px] font-semibold transition-colors ${
+              className={`flex flex-col items-center justify-center gap-0.5 rounded-lg py-1.5 text-[8.5px] font-semibold transition-colors ${
                 isCurrent
                   ? 'border border-cyan-400/45 bg-cyan-500/20 text-cyan-100'
                   : 'text-slate-400 hover:bg-white/[0.05] hover:text-slate-200'
@@ -702,23 +727,61 @@ export default function RightDetailDrawer({
       </nav>
 
       {activeTab === 'atmosphere' && (
-        <AtmosphereTab
-          lat={ctx.lat}
-          lng={ctx.lng}
-          label={ctx.label}
-          initialData={selectedEntity.type === 'weatherPoint' ? selectedEntity.data : null}
-        />
+        <SectionErrorBoundary resetKey={`${activeTab}-${ctx.label}`} label="Atmosfer sekmesi">
+          <AtmosphereTab
+            lat={ctx.lat}
+            lng={ctx.lng}
+            label={ctx.label}
+            initialData={selectedEntity.type === 'weatherPoint' ? selectedEntity.data : null}
+          />
+        </SectionErrorBoundary>
       )}
 
-      {activeTab === 'news' && (
-        <CountryNewsTab countryIso3={ctx.iso3} countryName={ctx.countryName} />
+      {activeTab === 'radar' && (
+        <SectionErrorBoundary resetKey={`${activeTab}-${ctx.label}`} label="Radar sekmesi">
+          <RadarSummaryTab
+            lat={ctx.lat}
+            lng={ctx.lng}
+            label={ctx.label}
+            flights={flights}
+            vessels={vessels}
+            flightSource={sourceStatus.flights}
+            onOpenStandaloneRadar={onOpenStandaloneRadar}
+          />
+        </SectionErrorBoundary>
       )}
 
-      {activeTab === 'elections' && (
-        <Elections2027Tab countryIso3={ctx.iso3} countryName={ctx.countryName} />
+      {activeTab === 'disasters' && (
+        <SectionErrorBoundary resetKey={activeTab} label="Afetler sekmesi">
+          <DisastersTab
+            earthquakes={earthquakes}
+            earthquakeBbox={earthquakeBbox}
+            eonetEvents={eonetEvents}
+          />
+        </SectionErrorBoundary>
       )}
 
-      {activeTab === 'layers' && <LayersCamerasTab cameras={cameras} />}
+      {activeTab === 'elections-news' && (
+        <SectionErrorBoundary resetKey={`${activeTab}-${ctx.iso3 ?? ''}`} label="2027 & Haberler sekmesi">
+          <div className="space-y-4">
+            <Elections2027Tab countryIso3={ctx.iso3} countryName={ctx.countryName} />
+            <div className="h-px bg-white/10" />
+            <CountryNewsTab countryIso3={ctx.iso3} countryName={ctx.countryName} />
+          </div>
+        </SectionErrorBoundary>
+      )}
+
+      {activeTab === 'layers' && (
+        <SectionErrorBoundary resetKey={`${activeTab}-${ctx.iso3 ?? ''}`} label="Katmanlar & Kameralar sekmesi">
+          <LayersCamerasTab
+            cameras={cameras}
+            focusedCountryCode={
+              ctx.iso3 ? ISO3_TO_ISO2[ctx.iso3.toUpperCase()] ?? undefined : undefined
+            }
+            focusedCountryName={ctx.countryName}
+          />
+        </SectionErrorBoundary>
+      )}
 
       {activeTab === 'overview' && (
         <>
@@ -735,6 +798,7 @@ export default function RightDetailDrawer({
             {selectedEntity.data.region} • ISO-3: {selectedEntity.data.iso3}
           </div>
           <CountryLiveBox country={selectedEntity.data} />
+          <CountryMinimumWageCard iso3={selectedEntity.data.iso3} />
           <div className="space-y-1.5 text-xs tabular-nums">
             <div className="flex justify-between rounded-lg bg-white/[0.04] px-3 py-2">
               <span className="text-slate-400">Doğum / Ölüm Oranı</span>

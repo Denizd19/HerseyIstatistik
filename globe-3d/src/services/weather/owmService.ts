@@ -21,8 +21,8 @@ export async function fetchOwmStatus(): Promise<OwmStatusResponse> {
 }
 
 /**
- * Returns a tile URL for OpenWeatherMap Weather Maps 1.0.
- * Uses direct NEXT_PUBLIC_OWM_API_KEY if present, otherwise routes through `/api/weather/tiles`.
+ * Returns a server-proxied tile URL for OpenWeatherMap Weather Maps 1.0.
+ * Never embeds API keys in client code; OWM_API_KEY is read exclusively on the server.
  */
 export function buildOwmTileUrl(
   layer: OwmLayerName,
@@ -30,9 +30,5 @@ export function buildOwmTileUrl(
   x: number,
   y: number
 ): string {
-  const pubKey = process.env.NEXT_PUBLIC_OWM_API_KEY;
-  if (pubKey) {
-    return `https://tile.openweathermap.org/map/${layer}/${z}/${x}/${y}.png?appid=${encodeURIComponent(pubKey)}`;
-  }
   return `/api/weather/tiles?provider=owm&layer=${encodeURIComponent(layer)}&z=${z}&x=${x}&y=${y}`;
 }

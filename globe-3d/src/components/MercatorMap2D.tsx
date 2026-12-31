@@ -71,12 +71,15 @@ export function scaleForAltitude(altitude: number): number {
 
 export function clampView(v: ViewTransform): ViewTransform {
   const k = Math.max(MERCATOR_MIN_ZOOM, Math.min(MERCATOR_MAX_ZOOM, v.k));
-  const minX = WIDTH * (1 - k);
-  const minY = HEIGHT * (1 - k);
+  // Allow generous horizontal/vertical overscroll so dragging never locks at 1x zoom
+  const padX = WIDTH * 0.25;
+  const padY = HEIGHT * 0.18;
+  const minX = WIDTH * (1 - k) - padX;
+  const minY = HEIGHT * (1 - k) - padY;
   return {
     k,
-    x: Math.max(minX, Math.min(0, v.x)),
-    y: Math.max(minY, Math.min(0, v.y)),
+    x: Math.max(minX, Math.min(padX, v.x)),
+    y: Math.max(minY, Math.min(padY, v.y)),
   };
 }
 
@@ -211,9 +214,9 @@ export default function MercatorMap2D({
   const handlePointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    e.currentTarget.setPointerCapture(e.pointerId);
 
     if (activePointersRef.current.size === 2) {
+      e.currentTarget.setPointerCapture(e.pointerId);
       const pts = Array.from(activePointersRef.current.values());
       const dist = Math.hypot(pts[1]!.x - pts[0]!.x, pts[1]!.y - pts[0]!.y);
       const [midX, midY] = clientToSvg(
@@ -267,14 +270,23 @@ export default function MercatorMap2D({
     const dy = (e.clientY - dragRef.current.startY) / unit;
     if (Math.hypot(e.clientX - dragRef.current.startX, e.clientY - dragRef.current.startY) > 4) {
       suppressClickRef.current = true;
+      if (!e.currentTarget.hasPointerCapture(e.pointerId)) {
+        try {
+          e.currentTarget.setPointerCapture(e.pointerId);
+        } catch {
+          // ignore
+        }
+      }
     }
-    const next = clampView({
-      k: view.k,
-      x: dragRef.current.originX + dx,
-      y: dragRef.current.originY + dy,
+    setView((prev) => {
+      const next = clampView({
+        k: prev.k,
+        x: dragRef.current.originX + dx,
+        y: dragRef.current.originY + dy,
+      });
+      syncCameraFromView(next);
+      return next;
     });
-    setView(next);
-    syncCameraFromView(next);
   };
 
   const handlePointerUp = (e: React.PointerEvent<SVGSVGElement>) => {
@@ -397,9 +409,17 @@ export default function MercatorMap2D({
                   onClick={() => {
                     if (epidemicEnabled) {
                       setSelectedEpidemicIso(f.properties.iso3 || null);
-                      if (ep) selectEntity({ type: 'epidemicCountry', data: ep });
+                      if (ep) {
+                        selectEntity({ type: 'epidemicCountry', data: ep });
+                        if (Number.isFinite(ep.lat) && Number.isFinite(ep.lng) && (ep.lat !== 0 || ep.lng !== 0)) {
+                          flyTo({ lat: ep.lat, lng: ep.lng, altitude: Math.min(useGlobeStore.getState().camera.altitude, 0.95) });
+                        }
+                      }
                     } else if (stat) {
                       selectEntity({ type: 'country', data: stat });
+                      if (Number.isFinite(stat.lat) && Number.isFinite(stat.lng) && (stat.lat !== 0 || stat.lng !== 0)) {
+                        flyTo({ lat: stat.lat, lng: stat.lng, altitude: Math.min(useGlobeStore.getState().camera.altitude, 0.95) });
+                      }
                     }
                   }}
                 >

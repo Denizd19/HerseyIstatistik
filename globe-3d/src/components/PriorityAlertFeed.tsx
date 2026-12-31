@@ -121,6 +121,11 @@ export default function PriorityAlertFeed({
     return list;
   }, [earthquakes, eonetEvents, cyberThreats, aurora, selectEntity, flyTo]);
 
+  const backCount = useMemo(
+    () => alerts.filter((a) => isOnBackHemisphere(camera.lat, camera.lng, a.lat, a.lng)).length,
+    [alerts, camera.lat, camera.lng]
+  );
+
   return (
     <section
       aria-label="Öncelikli Uyarı Akışı"
@@ -136,6 +141,11 @@ export default function PriorityAlertFeed({
         <span className="flex items-center gap-1.5">
           <AlertTriangle className="h-3.5 w-3.5 text-amber-400" />
           Öncelikli Uyarı Akışı
+          {backCount > 0 && (
+            <span className="rounded border border-amber-400/40 bg-amber-500/15 px-1.5 py-px font-mono text-[9px] font-bold normal-case text-amber-200">
+              {backCount} Arka Yüz
+            </span>
+          )}
         </span>
         {open ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronUp className="h-3.5 w-3.5" />}
       </button>

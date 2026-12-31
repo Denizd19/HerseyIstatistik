@@ -179,6 +179,11 @@ export default function AtmosphereTab({
           <div className="mt-0.5 text-[9px] text-slate-400">
             Saat Dilimi: {weather.timezone || 'UTC'}
           </div>
+          {(weather.sunrise || weather.sunset) && (
+            <div className="mt-0.5 font-mono text-[9px] text-amber-200/90">
+              ☀ {weather.sunrise?.slice(11, 16) ?? '—'} / ☾ {weather.sunset?.slice(11, 16) ?? '—'}
+            </div>
+          )}
         </div>
       </div>
 

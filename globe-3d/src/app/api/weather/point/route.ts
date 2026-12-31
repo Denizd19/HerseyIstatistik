@@ -32,6 +32,10 @@ interface OpenMeteoPointResponse {
     uv_index?: number[];
     precipitation_probability?: number[];
   };
+  daily?: {
+    sunrise?: string[];
+    sunset?: string[];
+  };
 }
 
 interface OpenMeteoCamsResponse {
@@ -123,6 +127,7 @@ export async function GET(request: Request) {
     `?latitude=${rLat}&longitude=${rLng}` +
     `&current=temperature_2m,apparent_temperature,relative_humidity_2m,pressure_msl,surface_pressure,wind_speed_10m,wind_direction_10m,wind_gusts_10m,precipitation,cloud_cover,visibility,weather_code` +
     `&hourly=temperature_2m,pressure_msl,uv_index,precipitation_probability` +
+    `&daily=sunrise,sunset` +
     `&forecast_days=1&timezone=auto`;
 
   const aqUrl =
@@ -202,6 +207,8 @@ export async function GET(request: Request) {
         typeof cur.visibility === 'number' ? Number((cur.visibility / 1000).toFixed(1)) : null,
       uvIndex: Number(Number(uvVal).toFixed(1)),
       timezone: rawWeather.timezone ?? 'UTC',
+      sunrise: rawWeather.daily?.sunrise?.[0] ?? null,
+      sunset: rawWeather.daily?.sunset?.[0] ?? null,
       weatherCode: wmo,
       conditionTr: describeWmoCodeTr(wmo),
       hourly,

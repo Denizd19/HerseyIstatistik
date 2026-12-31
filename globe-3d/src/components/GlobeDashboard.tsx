@@ -5,6 +5,7 @@ import dynamic from 'next/dynamic';
 import BottomControlBar from './BottomControlBar';
 import EpidemicLegend from './EpidemicLegend';
 import GlobeErrorBoundary from './GlobeErrorBoundary';
+import LandingModePicker, { PROJECTION_PREF_KEY } from './LandingModePicker';
 import LeftLayerPanel from './LeftLayerPanel';
 import MercatorMap2D from './MercatorMap2D';
 import OperationsHubPanel from './OperationsHubPanel';
@@ -36,6 +37,8 @@ import { fetchPopulationData } from '@/services/populationService';
 import { fetchSatellites } from '@/services/satelliteService';
 import { fetchSubmarineCables } from '@/services/submarineCableService';
 import { fetchCameras, PUBLIC_WEBCAMS } from '@/services/webcamService';
+import { fetchOwmStatus } from '@/services/weather/owmService';
+import { useWeatherStore } from '@/store/useWeatherStore';
 import type {
   AirQualityPoint,
   AuroraForecast,
@@ -98,6 +101,8 @@ export default function GlobeDashboard() {
   const [cameras, setCameras] = useState<LiveWebcamItem[]>(PUBLIC_WEBCAMS);
   const [streamStatus, setStreamStatus] = useState<StreamConnectionStatus>('fallback');
   const [activeTab, setActiveTab] = useState<TopWorkspaceTab>('overview');
+  const [showModePicker, setShowModePicker] = useState(false);
+  const [modeChecked, setModeChecked] = useState(false);
   const [flightMeta, setFlightMeta] = useState<{
     source: 'live' | 'cache' | 'fallback';
     provider: AdsbProviderId | 'fallback';
@@ -122,18 +127,42 @@ export default function GlobeDashboard() {
   const isPlayingTimeline = useGlobeStore((s) => s.isPlayingTimeline);
   const setSelectedYear = useGlobeStore((s) => s.setSelectedYear);
   const setSourceStatus = useGlobeStore((s) => s.setSourceStatus);
+  const setProjectionMode = useGlobeStore((s) => s.setProjectionMode);
   const hydrateFromUrlParams = useGlobeStore((s) => s.hydrateFromUrlParams);
   const camera = useGlobeStore((s) => s.camera);
   const layers = useGlobeStore((s) => s.layers);
 
-  // Hydrate initial view, mode, year & layers from URL query parameters
+  // Hydrate initial view, mode, year & layers from URL query params or localStorage
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
+    const urlMode = params.get('mode');
     if (params.size > 0) hydrateFromUrlParams(params);
-  }, [hydrateFromUrlParams]);
 
-  // Keep URL query params synced with mode, year, camera + active layers
+    if (urlMode === '3d' || urlMode === '2d') {
+      setShowModePicker(false);
+      setModeChecked(true);
+      return;
+    }
+
+    try {
+      const saved = window.localStorage.getItem(PROJECTION_PREF_KEY);
+      if (saved === '3d' || saved === '2d') {
+        setProjectionMode(saved);
+        setShowModePicker(false);
+        setModeChecked(true);
+        return;
+      }
+    } catch {
+      // ignore storage errors
+    }
+
+    setShowModePicker(true);
+    setModeChecked(true);
+  }, [hydrateFromUrlParams, setProjectionMode]);
+
+  // Keep URL query params synced with mode, year, camera + active layers (only after initial mode check)
   useEffect(() => {
+    if (!modeChecked || showModePicker) return;
     const timer = setTimeout(() => {
       const url = new URL(window.location.href);
       url.searchParams.set('mode', projectionMode);
@@ -151,7 +180,7 @@ export default function GlobeDashboard() {
       window.history.replaceState(null, '', url.toString());
     }, 350);
     return () => clearTimeout(timer);
-  }, [projectionMode, selectedYear, camera, layers]);
+  }, [modeChecked, showModePicker, projectionMode, selectedYear, camera, layers]);
 
   // Historical Time-Lapse autoplay (1990..2026)
   useEffect(() => {
@@ -179,7 +208,9 @@ export default function GlobeDashboard() {
       }
     };
     void load();
-    const timer = setInterval(load, 60_000);
+    const timer = setInterval(() => {
+      if (document.visibilityState !== 'hidden') void load();
+    }, 60_000);
     return () => {
       cancelled = true;
       clearInterval(timer);
@@ -379,7 +410,9 @@ export default function GlobeDashboard() {
       }
     };
     void load();
-    const timer = setInterval(load, 10_000);
+    const timer = setInterval(() => {
+      if (document.visibilityState !== 'hidden') void load();
+    }, 10_000);
     return () => {
       cancelled = true;
       clearInterval(timer);
@@ -402,7 +435,9 @@ export default function GlobeDashboard() {
       }
     };
     void load();
-    const timer = setInterval(load, 4000);
+    const timer = setInterval(() => {
+      if (document.visibilityState !== 'hidden') void load();
+    }, 10_000);
     return () => {
       cancelled = true;
       clearInterval(timer);
@@ -444,7 +479,9 @@ export default function GlobeDashboard() {
       }
     };
     void load();
-    const timer = setInterval(load, 6000);
+    const timer = setInterval(() => {
+      if (document.visibilityState !== 'hidden') void load();
+    }, 6000);
     return () => {
       cancelled = true;
       clearInterval(timer);
@@ -474,7 +511,13 @@ export default function GlobeDashboard() {
     };
   }, [layers.news, setSourceStatus]);
 
-  // 15) Live HLS Cameras (fetched when webcams layer is enabled)
+  // 15) Live Cameras + Server OWM availability check (no client API keys)
+  useEffect(() => {
+    void fetchOwmStatus()
+      .then((st) => useWeatherStore.getState().setOwmAvailable(st.owmAvailable))
+      .catch(() => {});
+  }, []);
+
   useEffect(() => {
     if (!layers.webcams) return;
     let cancelled = false;
@@ -600,8 +643,13 @@ export default function GlobeDashboard() {
             news={news}
             eonetEvents={eonetEvents}
             forestHotspots={forestHotspots}
+            earthquakes={earthquakes}
+            earthquakeBbox={earthquakeBbox}
+            flights={flights}
+            vessels={vessels}
             cameras={cameras}
             connectivityData={connectivityData}
+            onOpenStandaloneRadar={() => setActiveTab('flight-radar')}
           />
           <div className="pointer-events-none fixed bottom-[76px] right-3 z-20 flex flex-col items-end gap-2">
             <EpidemicLegend epidemicData={epidemicData} />
@@ -635,7 +683,25 @@ export default function GlobeDashboard() {
         activeTab={activeTab}
         onSelectTab={setActiveTab}
       />
-      <WebcamPreviewModal />
+      <WebcamPreviewModal cameras={cameras} />
+      {showModePicker && (
+        <LandingModePicker
+          onSelect={(mode, remember) => {
+            setProjectionMode(mode);
+            if (remember) {
+              try {
+                window.localStorage.setItem(PROJECTION_PREF_KEY, mode);
+              } catch {
+                // ignore storage errors
+              }
+            }
+            const url = new URL(window.location.href);
+            url.searchParams.set('mode', mode);
+            window.history.replaceState(null, '', url.toString());
+            setShowModePicker(false);
+          }}
+        />
+      )}
     </main>
   );
 }

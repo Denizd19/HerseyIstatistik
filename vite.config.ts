@@ -29,5 +29,8 @@ export default defineConfig({
   server: {
     port: 5173,
     host: true,
+    watch: {
+      ignored: ['**/globe-3d/.next/**', '**/globe-3d/node_modules/**'],
+    },
   },
 });

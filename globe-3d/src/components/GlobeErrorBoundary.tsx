@@ -75,3 +75,58 @@ export default class GlobeErrorBoundary extends React.Component<
     return this.props.children;
   }
 }
+
+interface SectionErrorBoundaryProps {
+  children: React.ReactNode;
+  resetKey?: string | number;
+  label?: string;
+}
+
+interface SectionErrorBoundaryState {
+  hasError: boolean;
+}
+
+/**
+ * Lightweight section-level boundary so a malformed payload in a single drawer tab
+ * never crashes the entire HUD or 3D/2D map.
+ */
+export class SectionErrorBoundary extends React.Component<
+  SectionErrorBoundaryProps,
+  SectionErrorBoundaryState
+> {
+  constructor(props: SectionErrorBoundaryProps) {
+    super(props);
+    this.state = { hasError: false };
+  }
+
+  static getDerivedStateFromError(): SectionErrorBoundaryState {
+    return { hasError: true };
+  }
+
+  override componentDidUpdate(prevProps: SectionErrorBoundaryProps) {
+    if (this.state.hasError && prevProps.resetKey !== this.props.resetKey) {
+      this.setState({ hasError: false });
+    }
+  }
+
+  override render() {
+    if (this.state.hasError) {
+      return (
+        <div className="rounded-xl border border-rose-500/35 bg-rose-500/10 p-3 text-center text-xs text-rose-200">
+          <div className="font-semibold">
+            {this.props.label ?? 'Bu sekme'} geçici olarak görüntülenemedi.
+          </div>
+          <button
+            type="button"
+            onClick={() => this.setState({ hasError: false })}
+            className="mt-2 inline-flex items-center gap-1 rounded-lg border border-rose-400/40 bg-rose-500/20 px-2.5 py-1 text-[11px] font-semibold text-rose-100 hover:bg-rose-500/30"
+          >
+            <RotateCcw className="h-3 w-3" />
+            <span>Sekmeyi Sıfırla</span>
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}

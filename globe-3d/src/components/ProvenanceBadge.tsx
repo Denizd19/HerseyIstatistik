@@ -3,14 +3,15 @@
 import React from 'react';
 import type { LayerSourceMode } from '@/services/types';
 
-export type ProvenanceStatus = 'LIVE' | 'CACHED' | 'MODEL' | 'FALLBACK';
+export type ProvenanceStatus = 'LIVE' | 'CACHED' | 'MODEL' | 'FALLBACK' | 'UNAVAILABLE';
 
 export function mapSourceModeToProvenance(
-  mode: LayerSourceMode | 'model'
+  mode: LayerSourceMode | 'model' | 'unavailable'
 ): ProvenanceStatus {
   if (mode === 'live') return 'LIVE';
   if (mode === 'cache') return 'CACHED';
   if (mode === 'model') return 'MODEL';
+  if (mode === 'unavailable') return 'UNAVAILABLE';
   return 'FALLBACK';
 }
 
@@ -34,6 +35,8 @@ export default function ProvenanceBadge({
       ? 'border-cyan-400/40 bg-cyan-500/15 text-cyan-300'
       : status === 'MODEL'
       ? 'border-violet-400/40 bg-violet-500/15 text-violet-300'
+      : status === 'UNAVAILABLE'
+      ? 'border-rose-400/40 bg-rose-500/15 text-rose-300'
       : 'border-amber-400/45 bg-amber-500/15 text-amber-300';
 
   let timeStr = '';

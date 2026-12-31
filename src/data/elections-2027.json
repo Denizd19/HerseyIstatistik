@@ -1,9 +1,23 @@
-﻿[
+[
+  {
+    "countryIso2": "FR",
+    "electionType": "Cumhurbaşkanlığı Seçimi (İki Turlu)",
+    "dateOrWindow": "1. Tur: 11 Nisan 2027 / 2. Tur: 25 Nisan 2027",
+    "status": "Kesinleşti",
+    "sourceNote": "Fransa resmi 2027 cumhurbaşkanlığı seçim takvimi (1. tur 11 Nisan 2027, 2. tur 25 Nisan 2027)."
+  },
+  {
+    "countryIso2": "ES",
+    "electionType": "Bölgesel ve Yerel Seçimler (Genel Seçim 29 Kasım 2026'da Erken Yapıldı)",
+    "dateOrWindow": "23 Mayıs 2027",
+    "status": "Kesinleşti",
+    "sourceNote": "İspanya genel seçimleri 29 Kasım 2026'da erken tamamlandı; 2027 takviminde yalnızca 23 Mayıs 2027 bölgesel ve yerel seçimleri yer alır."
+  },
   {
     "countryIso2": "TR",
     "electionType": "Genel / Cumhurbaşkanlığı (Anayasal Takvim Referansı)",
     "dateOrWindow": "2028 (2027 değil — doğrulanmalı)",
     "status": "Anayasal Takvim",
-    "sourceNote": "Resmi YSK takvimi ile doğrulanmalıdır"
+    "sourceNote": "Resmi YSK takvimi ile doğrulanmalıdır."
   }
 ]

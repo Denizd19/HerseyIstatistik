@@ -108,9 +108,9 @@ export async function GET() {
     };
   });
 
-  setCached(cacheKey, { items, issLive: Boolean(issLivePos) }, 4000);
+  setCached(cacheKey, { items, issLive: Boolean(issLivePos) }, 8000);
   return NextResponse.json({
-    source: issLivePos ? 'cache' : 'fallback',
+    source: issLivePos ? 'live' : 'fallback',
     updatedAt: Date.now(),
     items,
   });

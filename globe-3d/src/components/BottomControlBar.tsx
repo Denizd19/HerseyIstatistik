@@ -19,6 +19,7 @@ import {
   Sunset,
 } from 'lucide-react';
 import type { GlobeLightingMode } from '@/services/types';
+import { PROJECTION_PREF_KEY } from './LandingModePicker';
 import { useGlobeStore } from '@/store/useGlobeStore';
 
 interface BottomControlBarProps {
@@ -54,6 +55,16 @@ export default function BottomControlBar({
   const resetCamera = useGlobeStore((s) => s.resetCamera);
   const flyTo = useGlobeStore((s) => s.flyTo);
 
+  const handleToggleProjection = () => {
+    const nextMode = projectionMode === '3d' ? '2d' : '3d';
+    toggleProjectionMode();
+    try {
+      window.localStorage.setItem(PROJECTION_PREF_KEY, nextMode);
+    } catch {
+      // ignore storage errors
+    }
+  };
+
   const handleShare = async () => {
     const activeLayers = Object.entries(layers)
       .filter(([, on]) => on)
@@ -88,7 +99,7 @@ export default function BottomControlBar({
         {/* 3D Globe <-> 2D Mercator Switch */}
         <button
           type="button"
-          onClick={toggleProjectionMode}
+          onClick={handleToggleProjection}
           title="3D Küre / 2D Mercator görünüm geçişi"
           className={`inline-flex shrink-0 items-center gap-1 rounded-xl border px-2.5 py-1.5 font-bold transition-colors ${
             projectionMode === '2d'

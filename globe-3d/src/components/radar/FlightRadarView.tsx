@@ -86,7 +86,6 @@ const CF_CATEGORIES: Array<{ id: CloudflareRadarCategory; label: string; depreca
   { id: 'cves', label: 'CVEs / L7' },
   { id: 'geolocations', label: 'Geo' },
   { id: 'http', label: 'HTTP' },
-  { id: 'deprecated', label: 'Deprecated (İzole)', deprecated: true },
 ];
 
 export default function FlightRadarView({

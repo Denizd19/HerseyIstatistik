@@ -7,6 +7,11 @@ import { ADSB_PROVIDER_SPECS } from '../src/lib/adsbProviders.ts';
 import { cacheGet, cacheSet, publishChannel, subscribeChannel } from '../src/lib/redisPubSub.ts';
 import { getAirportLiveDepartures, MAJOR_AIRPORTS } from '../src/data/airports.ts';
 import { FLIGHT_ICON_MAPPING, getAltitudeColor } from '../src/lib/webglCapabilities.ts';
+import { getCountryMinimumWage } from '../src/services/minimumWageService.ts';
+import { CURATED_CITY_CAMERAS, getServerCameraById } from '../src/lib/cameraCatalog.ts';
+import { checkAiRateLimit, validateAiInput } from '../src/lib/aiRateLimit.ts';
+import { getOrFetchCached } from '../src/lib/serverCache.ts';
+import { ISO3_TO_ISO2 } from '../src/lib/newsDedupe.ts';
 import {
   latLngToUnitCoords,
   isPointVisibleFromCamera,
@@ -286,4 +291,79 @@ test('Havalimanı canlı kalkış eşleştirme ve sprite atlas / irtifa renkleri
   assert.equal(deps[0].statusTr, 'Tırmanışta');
   assert.equal(FLIGHT_ICON_MAPPING.commercial.width, 64);
   assert.notEqual(getAltitudeColor(1500), getAltitudeColor(12000));
+});
+
+test('Faz 1: 2027 Fransa & İspanya seçim tarihleri ve asgari ücret UNAVAILABLE kuralları doğrudur', () => {
+  const fr = getElection2027ForCountry('FRA');
+  assert.ok(fr);
+  assert.equal(fr.status, 'Kesinleşti');
+  assert.match(fr.dateOrWindow, /11 Nisan 2027/);
+  assert.match(fr.dateOrWindow, /25 Nisan 2027/);
+
+  const es = getElection2027ForCountry('ESP');
+  assert.ok(es);
+  assert.equal(es.status, 'Kesinleşti');
+  assert.match(es.dateOrWindow, /23 Mayıs 2027/);
+  assert.match(es.sourceNote, /29 Kasım 2026/);
+
+  const trWage = getCountryMinimumWage('TUR');
+  assert.ok(trWage && trWage.currency === 'TRY' && trWage.monthlyAmount > 0);
+  const itWage = getCountryMinimumWage('ITA');
+  assert.ok(itWage && itWage.status === 'UNAVAILABLE' && itWage.monthlyAmount === null);
+  assert.equal(getCountryMinimumWage('ZZZ'), null);
+});
+
+test('Canlı kamera kataloğu TV yayını içermez, standart ülke/şehir şemasına ve proxy kaydına uyar', () => {
+  assert.ok(CURATED_CITY_CAMERAS.length >= 12);
+  for (const c of CURATED_CITY_CAMERAS) {
+    assert.ok(c.id && c.countryCode && c.countryName && c.city && c.provider && c.attribution);
+    assert.ok(['hls', 'still', 'embed'].includes(c.streamType));
+    assert.doesNotMatch(c.streamUrl, /trt\.com\.tr|france24|dwamdstream|nhkwlive|NASA-NTV/i);
+    assert.ok(getServerCameraById(c.id), `Kamera proxy kaydı eksik: ${c.id}`);
+  }
+  assert.equal(getServerCameraById('non-existent-camera-id'), null);
+});
+
+test('AI Analizci girdi doğrulama ve IP bazlı rate limit çalışır', () => {
+  assert.equal(validateAiInput('').ok, false);
+  assert.equal(validateAiInput('kısa').ok, false);
+  assert.equal(validateAiInput('a'.repeat(6001)).ok, false);
+  assert.equal(validateAiInput('Türkiye 2026 enflasyon ve enerji verileri').ok, true);
+
+  const key = 'test-ip-rate-limit';
+  const now = Date.now();
+  assert.equal(checkAiRateLimit(key, 2, 60_000, now).allowed, true);
+  assert.equal(checkAiRateLimit(key, 2, 60_000, now + 100).allowed, true);
+  const blocked = checkAiRateLimit(key, 2, 60_000, now + 200);
+  assert.equal(blocked.allowed, false);
+  assert.ok(blocked.retryAfterSec >= 1);
+});
+
+test('getOrFetchCached eşzamanlı soğuk önbellek isteklerini tek upstream çağrısında birleştirir (singleflight)', async () => {
+  let calls = 0;
+  const key = `test:singleflight:${Date.now()}`;
+  const fetcher = async () => {
+    calls += 1;
+    await new Promise((r) => setTimeout(r, 25));
+    return { value: 42 };
+  };
+
+  const [a, b] = await Promise.all([
+    getOrFetchCached(key, 5000, fetcher),
+    getOrFetchCached(key, 5000, fetcher),
+  ]);
+  assert.equal(calls, 1);
+  assert.equal(a.data.value, 42);
+  assert.equal(b.data.value, 42);
+
+  const c = await getOrFetchCached(key, 5000, fetcher);
+  assert.equal(calls, 1);
+  assert.equal(c.fromCache, true);
+});
+
+test('ISO3_TO_ISO2 kamera otomatik filtrelemesi için ana ülkeleri doğru eşler', () => {
+  assert.equal(ISO3_TO_ISO2.TUR, 'TR');
+  assert.equal(ISO3_TO_ISO2.NOR, 'NO');
+  assert.equal(ISO3_TO_ISO2.GBR, 'GB');
+  assert.equal(ISO3_TO_ISO2.JPN, 'JP');
 });

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Globe, { type GlobeMethods } from 'react-globe.gl';
 import * as THREE from 'three';
 import {
@@ -170,6 +170,7 @@ export default function GlobeCanvas({
   const zoomTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [dimensions, setDimensions] = useState({ width: 1280, height: 720 });
   const [globeReady, setGlobeReady] = useState(false);
+  const [webglLost, setWebglLost] = useState(false);
   const [weatherGrid, setWeatherGrid] = useState<WeatherGridResponse | null>(null);
 
   const weatherLayers = useWeatherStore((s) => s.layers);
@@ -202,6 +203,7 @@ export default function GlobeCanvas({
   const selectedEntity = useGlobeStore((s) => s.selectedEntity);
 
   const setCamera = useGlobeStore((s) => s.setCamera);
+  const setProjectionMode = useGlobeStore((s) => s.setProjectionMode);
   const clearFlyTarget = useGlobeStore((s) => s.clearFlyTarget);
   const stopAutoRotateOnInteract = useGlobeStore((s) => s.stopAutoRotateOnInteract);
   const selectEntity = useGlobeStore((s) => s.selectEntity);
@@ -368,6 +370,26 @@ export default function GlobeCanvas({
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [globeReady]);
+
+  // WebGL context-lost / restored recovery guard so GPU resets never leave a frozen black screen
+  useEffect(() => {
+    if (!globeReady || !globeRef.current) return;
+    const canvas = globeRef.current.renderer()?.domElement;
+    if (!canvas) return;
+    const onLost = (e: Event) => {
+      e.preventDefault();
+      setWebglLost(true);
+    };
+    const onRestored = () => {
+      setWebglLost(false);
+    };
+    canvas.addEventListener('webglcontextlost', onLost, false);
+    canvas.addEventListener('webglcontextrestored', onRestored, false);
+    return () => {
+      canvas.removeEventListener('webglcontextlost', onLost, false);
+      canvas.removeEventListener('webglcontextrestored', onRestored, false);
+    };
   }, [globeReady]);
 
   // Keep latest camera altitude in a ref for zero-rebind Dead Reckoning RAF
@@ -1004,12 +1026,164 @@ export default function GlobeCanvas({
     }
   };
 
+  const selectedCountryIso3 =
+    selectedEntity?.type === 'country' ? selectedEntity.data.iso3 : null;
+
+  // Stabilize polygon accessors with useCallback so react-kapsule does NOT rebuild
+  // all 177 country conic geometries on camera updates or unrelated state renders.
+  const polygonCapColor = useCallback(
+    (d: object) => {
+      const f = d as CountryPolygonFeature;
+      if (epidemicEnabled) {
+        const ep = epidemicByIso3.get(f.properties.iso3);
+        return ep ? epidemicColorScale(ep.value) : 'rgba(15, 23, 42, 0.32)';
+      }
+      if (layers.connectivity) {
+        const conn = connectivityByIso3.get(f.properties.iso3);
+        return conn ? connectivityColorScale(conn.downloadMbps) : 'rgba(15, 23, 42, 0.34)';
+      }
+      const stat = countryByIso3.get(f.properties.iso3);
+      const val = stat ? getCountryMetricValue(stat, populationMetric, selectedYear) : null;
+      return val != null ? popColorScale(val) : 'rgba(15, 23, 42, 0.35)';
+    },
+    [
+      epidemicEnabled,
+      epidemicByIso3,
+      epidemicColorScale,
+      layers.connectivity,
+      connectivityByIso3,
+      connectivityColorScale,
+      countryByIso3,
+      populationMetric,
+      selectedYear,
+      popColorScale,
+    ]
+  );
+
+  const polygonSideColor = useCallback(
+    () =>
+      epidemicEnabled
+        ? 'rgba(244, 63, 94, 0.16)'
+        : layers.connectivity
+        ? 'rgba(16, 185, 129, 0.18)'
+        : 'rgba(6, 182, 212, 0.14)',
+    [epidemicEnabled, layers.connectivity]
+  );
+
+  const polygonStrokeColor = useCallback(
+    (d: object) => {
+      const f = d as CountryPolygonFeature;
+      if (epidemicEnabled && selectedEpidemicIso === f.properties.iso3) {
+        return '#fbbf24';
+      }
+      return selectedCountryIso3 === f.properties.iso3
+        ? '#fbbf24'
+        : 'rgba(255, 255, 255, 0.12)';
+    },
+    [epidemicEnabled, selectedEpidemicIso, selectedCountryIso3]
+  );
+
+  const polygonAltitude = useCallback(
+    (d: object) => {
+      const f = d as CountryPolygonFeature;
+      if (epidemicEnabled) {
+        return getEpidemicAltitude(epidemicByIso3.get(f.properties.iso3), epidemicMaxVal);
+      }
+      if (layers.connectivity) {
+        return getConnectivityAltitude(connectivityByIso3.get(f.properties.iso3));
+      }
+      const stat = countryByIso3.get(f.properties.iso3);
+      if (!stat) return 0.004;
+      const val = getCountryMetricValue(stat, populationMetric, selectedYear);
+      if (val == null) return 0.004;
+      if (populationMetric === 'lifeExp') return Math.max(0.006, ((val - 48) / 40) * 0.045);
+      if (populationMetric === 'gdpUsd') return Math.min(0.075, 0.006 + Math.sqrt(val / 3e13) * 0.055);
+      if (populationMetric === 'inflation') return Math.min(0.07, 0.006 + Math.sqrt(Math.max(0, val) / 120) * 0.055);
+      if (populationMetric === 'carbonIntensity') return Math.min(0.065, 0.006 + (val / 750) * 0.048);
+      return Math.min(0.075, 0.006 + Math.sqrt(val / 1.5e9) * 0.052);
+    },
+    [
+      epidemicEnabled,
+      epidemicByIso3,
+      epidemicMaxVal,
+      layers.connectivity,
+      connectivityByIso3,
+      countryByIso3,
+      populationMetric,
+      selectedYear,
+    ]
+  );
+
+  const polygonLabel = useCallback(
+    (d: object) => {
+      const f = d as CountryPolygonFeature;
+      if (epidemicEnabled) {
+        const ep = epidemicByIso3.get(f.properties.iso3);
+        const dm = DISEASE_VISUAL_META[selectedDisease];
+        const title = ep?.nameTr ?? countryByIso3.get(f.properties.iso3)?.nameTr ?? f.properties.name;
+        const info = ep
+          ? `${dm.shortTr}: ${ep.value.toLocaleString('tr-TR')} ${ep.unitLabel} • Risk: ${ep.riskLevel.toUpperCase()}`
+          : `${dm.shortTr}: Düşük / Bildirim yok`;
+        return `<div style="padding:6px 10px;border-radius:8px;background:rgba(6,10,20,0.92);border:1px solid ${dm.accentHex}88;font-size:12px;color:#f1f5f9;"><b>${dm.icon} ${escapeHtml(title)}</b><div style="color:${dm.accentHex};font-size:11px;margin-top:2px;">${escapeHtml(info)}</div></div>`;
+      }
+      if (layers.connectivity) {
+        const conn = connectivityByIso3.get(f.properties.iso3);
+        const title = conn?.countryNameTr ?? countryByIso3.get(f.properties.iso3)?.nameTr ?? f.properties.name;
+        const info = getConnectivityLabel(conn);
+        return `<div style="padding:6px 10px;border-radius:8px;background:rgba(6,10,20,0.92);border:1px solid rgba(16,185,129,0.55);font-size:12px;color:#f1f5f9;"><b>📶 ${escapeHtml(title)}</b><div style="color:#6ee7b7;font-size:11px;margin-top:2px;">${escapeHtml(info)}</div></div>`;
+      }
+      const stat = countryByIso3.get(f.properties.iso3);
+      const title = stat?.nameTr ?? f.properties.name;
+      const metricTxt = stat
+        ? getCountryMetricLabel(stat, populationMetric, selectedYear)
+        : 'Veri yok';
+      return `<div style="padding:6px 10px;border-radius:8px;background:rgba(6,10,20,0.92);border:1px solid rgba(6,182,212,0.4);font-size:12px;color:#f1f5f9;"><b>${escapeHtml(title)}</b><div style="color:#67e8f9;font-size:11px;margin-top:2px;">${escapeHtml(metricTxt)}</div></div>`;
+    },
+    [
+      epidemicEnabled,
+      epidemicByIso3,
+      selectedDisease,
+      layers.connectivity,
+      connectivityByIso3,
+      countryByIso3,
+      populationMetric,
+      selectedYear,
+    ]
+  );
+
   return (
     <div
       className="fixed inset-0 h-screen w-screen bg-[#030712]"
       onPointerDown={handlePointerDown}
       onPointerUp={handlePointerUp}
     >
+      {webglLost && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#030712]/90 p-6 backdrop-blur-md">
+          <div className="glass-hud max-w-md rounded-2xl border border-amber-400/40 p-6 text-center">
+            <h3 className="text-base font-bold text-white">WebGL GPU Bağlantısı Kesildi</h3>
+            <p className="mt-1.5 text-xs text-slate-300">
+              Tarayıcı grafik bağlamı geçici olarak sıfırlandı. Kesintisiz devam etmek için 2D Düz
+              Harita moduna geçebilir veya 3D sahneyi yenileyebilirsiniz.
+            </p>
+            <div className="mt-4 flex items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => setProjectionMode('2d')}
+                className="rounded-xl border border-emerald-400/50 bg-emerald-500/20 px-4 py-2 text-xs font-semibold text-emerald-100 hover:bg-emerald-500/30"
+              >
+                2D Düz Haritaya Geç
+              </button>
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="rounded-xl border border-white/15 bg-white/5 px-4 py-2 text-xs font-semibold text-slate-200 hover:bg-white/10"
+              >
+                3D Sahneyi Yenile
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       <Globe
         ref={globeRef}
         width={dimensions.width}
@@ -1043,86 +1217,30 @@ export default function GlobeCanvas({
         ringColor={(d: object) => (d as { color: string }).color}
         /* Polygons: Elevated Country Choropleth (Epidemic Priority or Time-Lapse Population) */
         polygonsData={polygonsData}
-        polygonCapColor={(d: object) => {
-          const f = d as CountryPolygonFeature;
-          if (epidemicEnabled) {
-            const ep = epidemicByIso3.get(f.properties.iso3);
-            return ep ? epidemicColorScale(ep.value) : 'rgba(15, 23, 42, 0.32)';
-          }
-          if (layers.connectivity) {
-            const conn = connectivityByIso3.get(f.properties.iso3);
-            return conn ? connectivityColorScale(conn.downloadMbps) : 'rgba(15, 23, 42, 0.34)';
-          }
-          const stat = countryByIso3.get(f.properties.iso3);
-          const val = stat ? getCountryMetricValue(stat, populationMetric, selectedYear) : null;
-          return val != null ? popColorScale(val) : 'rgba(15, 23, 42, 0.35)';
-        }}
-        polygonSideColor={() =>
-          epidemicEnabled
-            ? 'rgba(244, 63, 94, 0.16)'
-            : layers.connectivity
-            ? 'rgba(16, 185, 129, 0.18)'
-            : 'rgba(6, 182, 212, 0.14)'
-        }
-        polygonStrokeColor={(d: object) => {
-          const f = d as CountryPolygonFeature;
-          if (epidemicEnabled && selectedEpidemicIso === f.properties.iso3) {
-            return '#fbbf24';
-          }
-          const isSelected =
-            selectedEntity?.type === 'country' &&
-            selectedEntity.data.iso3 === f.properties.iso3;
-          return isSelected ? '#fbbf24' : 'rgba(255, 255, 255, 0.12)';
-        }}
-        polygonAltitude={(d: object) => {
-          const f = d as CountryPolygonFeature;
-          if (epidemicEnabled) {
-            return getEpidemicAltitude(epidemicByIso3.get(f.properties.iso3), epidemicMaxVal);
-          }
-          if (layers.connectivity) {
-            return getConnectivityAltitude(connectivityByIso3.get(f.properties.iso3));
-          }
-          const stat = countryByIso3.get(f.properties.iso3);
-          if (!stat) return 0.004;
-          const val = getCountryMetricValue(stat, populationMetric, selectedYear);
-          if (val == null) return 0.004;
-          if (populationMetric === 'lifeExp') return Math.max(0.006, ((val - 48) / 40) * 0.045);
-          if (populationMetric === 'gdpUsd') return Math.min(0.075, 0.006 + Math.sqrt(val / 3e13) * 0.055);
-          if (populationMetric === 'inflation') return Math.min(0.07, 0.006 + Math.sqrt(Math.max(0, val) / 120) * 0.055);
-          if (populationMetric === 'carbonIntensity') return Math.min(0.065, 0.006 + (val / 750) * 0.048);
-          return Math.min(0.075, 0.006 + Math.sqrt(val / 1.5e9) * 0.052);
-        }}
-        polygonLabel={(d: object) => {
-          const f = d as CountryPolygonFeature;
-          if (epidemicEnabled) {
-            const ep = epidemicByIso3.get(f.properties.iso3);
-            const dm = DISEASE_VISUAL_META[selectedDisease];
-            const title = ep?.nameTr ?? countryByIso3.get(f.properties.iso3)?.nameTr ?? f.properties.name;
-            const info = ep
-              ? `${dm.shortTr}: ${ep.value.toLocaleString('tr-TR')} ${ep.unitLabel} • Risk: ${ep.riskLevel.toUpperCase()}`
-              : `${dm.shortTr}: Düşük / Bildirim yok`;
-            return `<div style="padding:6px 10px;border-radius:8px;background:rgba(6,10,20,0.92);border:1px solid ${dm.accentHex}88;font-size:12px;color:#f1f5f9;"><b>${dm.icon} ${escapeHtml(title)}</b><div style="color:${dm.accentHex};font-size:11px;margin-top:2px;">${escapeHtml(info)}</div></div>`;
-          }
-          if (layers.connectivity) {
-            const conn = connectivityByIso3.get(f.properties.iso3);
-            const title = conn?.countryNameTr ?? countryByIso3.get(f.properties.iso3)?.nameTr ?? f.properties.name;
-            const info = getConnectivityLabel(conn);
-            return `<div style="padding:6px 10px;border-radius:8px;background:rgba(6,10,20,0.92);border:1px solid rgba(16,185,129,0.55);font-size:12px;color:#f1f5f9;"><b>📶 ${escapeHtml(title)}</b><div style="color:#6ee7b7;font-size:11px;margin-top:2px;">${escapeHtml(info)}</div></div>`;
-          }
-          const stat = countryByIso3.get(f.properties.iso3);
-          const title = stat?.nameTr ?? f.properties.name;
-          const metricTxt = stat
-            ? getCountryMetricLabel(stat, populationMetric, selectedYear)
-            : 'Veri yok';
-          return `<div style="padding:6px 10px;border-radius:8px;background:rgba(6,10,20,0.92);border:1px solid rgba(6,182,212,0.4);font-size:12px;color:#f1f5f9;"><b>${escapeHtml(title)}</b><div style="color:#67e8f9;font-size:11px;margin-top:2px;">${escapeHtml(metricTxt)}</div></div>`;
-        }}
+        polygonCapColor={polygonCapColor}
+        polygonSideColor={polygonSideColor}
+        polygonStrokeColor={polygonStrokeColor}
+        polygonAltitude={polygonAltitude}
+        polygonLabel={polygonLabel}
         onPolygonClick={(d: object) => {
           const f = d as CountryPolygonFeature;
+          const focusCountryCamera = (lat: number, lng: number) => {
+            if (!Number.isFinite(lat) || !Number.isFinite(lng) || (lat === 0 && lng === 0)) return;
+            const target = {
+              lat,
+              lng,
+              altitude: Math.min(camera.altitude, 1.35),
+            };
+            globeRef.current?.pointOfView(target, 800);
+            setCamera(target);
+          };
+
           if (epidemicEnabled) {
             setSelectedEpidemicIso(f.properties.iso3 || null);
             const ep = epidemicByIso3.get(f.properties.iso3);
             if (ep) {
               selectEntity({ type: 'epidemicCountry', data: ep });
+              focusCountryCamera(ep.lat, ep.lng);
             } else {
               const fallbackCountry = countryByIso3.get(f.properties.iso3);
               const dm = DISEASE_VISUAL_META[selectedDisease];
@@ -1143,11 +1261,15 @@ export default function GlobeCanvas({
                   sourceLabel: 'WHO GHO (Düşük / Bildirim Yok)',
                 },
               });
+              if (fallbackCountry) focusCountryCamera(fallbackCountry.lat, fallbackCountry.lng);
             }
             return;
           }
           const stat = countryByIso3.get(f.properties.iso3);
-          if (stat) selectEntity({ type: 'country', data: stat });
+          if (stat) {
+            selectEntity({ type: 'country', data: stat });
+            focusCountryCamera(stat.lat, stat.lng);
+          }
         }}
         /* Heatmaps: Population / Air Quality / Forest Watch */
         heatmapsData={heatmapData}

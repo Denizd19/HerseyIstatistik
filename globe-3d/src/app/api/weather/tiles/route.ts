@@ -42,7 +42,7 @@ async function fetchImageWithTimeout(url: string, timeoutMs = 7000): Promise<Res
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
-  const owmKey = process.env.OWM_API_KEY || process.env.NEXT_PUBLIC_OWM_API_KEY || '';
+  const owmKey = process.env.OWM_API_KEY || '';
 
   // Status endpoint for checking OWM availability without exposing server key
   if (searchParams.get('status') === '1') {
@@ -130,15 +130,16 @@ export async function GET(request: Request) {
     });
   }
 
-  // 3) NASA GIBS WMS (keyless global cloud fraction / infrared atmosphere)
-  const requestedDate = searchParams.get('date');
-  const candidateDates = requestedDate
-    ? [requestedDate]
+  // 3) NASA GIBS WMS (keyless global cloud fraction / VIIRS NOAA-20; MODIS Terra retired Dec 1, 2026)
+  const rawDate = searchParams.get('date');
+  const validDate = rawDate && /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : null;
+  const candidateDates = validDate
+    ? [validDate]
     : [getUtcDateOffset(1), getUtcDateOffset(2), getUtcDateOffset(3)];
 
   const gibsLayers = [
-    'MODIS_Terra_Cloud_Fraction_Day',
     'MODIS_Aqua_Cloud_Fraction_Day',
+    'VIIRS_NOAA20_CorrectedReflectance_TrueColor',
   ];
 
   for (const date of candidateDates) {

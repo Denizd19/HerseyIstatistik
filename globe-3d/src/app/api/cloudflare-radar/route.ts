@@ -13,8 +13,7 @@ export type CloudflareRadarCategory =
   | 'cves'
   | 'geolocations'
   | 'http'
-  | 'netflows'
-  | 'deprecated';
+  | 'netflows';
 
 interface RadarEndpointDef {
   category: CloudflareRadarCategory;
@@ -70,21 +69,14 @@ const ENDPOINT_MAP: Record<CloudflareRadarCategory, RadarEndpointDef> = {
   http: {
     category: 'http',
     labelTr: 'HTTP Protokolü',
-    path: '/http/summary/http_protocol?dateRange=1d',
-    descriptionTr: 'HTTP/1.1, HTTP/2 ve HTTP/3 küresel dağılımı',
+    path: '/http/timeseries_groups/http_protocol?dateRange=1d',
+    descriptionTr: 'HTTP/1.1, HTTP/2 ve HTTP/3 zaman serisi dağılımı (güncel v4)',
   },
   netflows: {
     category: 'netflows',
     labelTr: 'NetFlows (Top ASes)',
     path: '/netflows/top/ases?limit=6&dateRange=1d',
     descriptionTr: 'Küresel NetFlows en yoğun otonom sistemler (top/ases)',
-  },
-  deprecated: {
-    category: 'deprecated',
-    labelTr: 'İzole Legacy / Deprecated',
-    path: '/leaked_credential_checks/summary/bot_class?dateRange=7d',
-    deprecated: true,
-    descriptionTr: 'İzole edilmiş DNS / HTTP / leaked_credential_checks özet uç noktası',
   },
 };
 
