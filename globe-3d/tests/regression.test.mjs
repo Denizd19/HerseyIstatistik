@@ -455,3 +455,77 @@ test('P2-4: Deep-Link v2 URL serialize/parse round-trip country, compare, tab ve
   assert.equal(parsed.camId, 'jp-tyo-shibuya');
   assert.equal(parsed.hasAnySceneParam, true);
 });
+
+test('P2-5: Compare speed satırı eşit downloadMbps değerlerinde doğru qualityScore gösterir', () => {
+  const tr = { iso3: 'TUR', isoNumeric: '792', nameTr: 'Türkiye', region: 'Avrupa', population: 85_000_000, popYear: 2025, birthRate: 12, deathRate: 6, lifeExp: 78, whoLifeExp: 78, gdpUsd: 1.2e12, inflationPct: 35, carbonIntensity: 360, renewablePct: 45, lat: 39, lng: 35 };
+  const kr = { iso3: 'KOR', isoNumeric: '410', nameTr: 'Güney Kore', region: 'Asya', population: 52_000_000, popYear: 2025, birthRate: 5, deathRate: 11, lifeExp: 84, whoLifeExp: 84, gdpUsd: 1.8e12, inflationPct: 2.5, carbonIntensity: 400, renewablePct: 12, lat: 36, lng: 128 };
+  const connTr = { iso2: 'TR', iso3: 'TUR', countryNameTr: 'Türkiye', downloadMbps: 56.4, uploadMbps: 18.2, latencyMs: 31, jitterMs: 8.4, coverage5gPct: 14, qualityScore: 64, updatedAt: '', sourceName: '', source: 'fallback' };
+  const connKr = { iso2: 'KR', iso3: 'KOR', countryNameTr: 'Güney Kore', downloadMbps: 56.4, uploadMbps: 44.8, latencyMs: 16, jitterMs: 3.1, coverage5gPct: 94, qualityScore: 96, updatedAt: '', sourceName: '', source: 'fallback' };
+
+  const rows = computeCountryComparisonRows(tr, kr, connTr, connKr, null);
+  const speedRow = rows.find((r) => r.key === 'speed');
+  assert.match(speedRow?.aText ?? '', /\(64\)/);
+  assert.match(speedRow?.bText ?? '', /\(96\)/);
+});
+
+test('P2-6: Omni-Search sorgulu havalimanı eşleşmelerini 3 ile sınırlar', () => {
+  const sources = {
+    countries: [],
+    flights: [],
+    cameras: [],
+    earthquakes: [],
+    eonetEvents: [],
+    cables: [],
+  };
+  const hits = searchOmniIndex('a', sources, 16);
+  const airportHits = hits.filter((h) => h.kind === 'airport');
+  assert.equal(airportHits.length, 3);
+});
+
+test('P2-7: hydrateFromUrlParams compare parametresini normalize eder ve yoksa temizler', () => {
+  useGlobeStore.getState().hydrateFromUrlParams(new URLSearchParams('compare=deu'));
+  assert.equal(useGlobeStore.getState().compareCountryIso3, 'DEU');
+
+  useGlobeStore.getState().hydrateFromUrlParams(new URLSearchParams('compare=toolong'));
+  assert.equal(useGlobeStore.getState().compareCountryIso3, null);
+
+  useGlobeStore.getState().hydrateFromUrlParams(new URLSearchParams('compare=fra&mode=3d'));
+  assert.equal(useGlobeStore.getState().compareCountryIso3, 'FRA');
+
+  useGlobeStore.getState().hydrateFromUrlParams(new URLSearchParams('mode=3d'));
+  assert.equal(useGlobeStore.getState().compareCountryIso3, null);
+});
+
+test('P2-8: AI analyze AUTH_ERROR fallback üretmez, upstream 5xx kural tabanlı fallback üretir', async () => {
+  const prevGeminiKey = process.env.GEMINI_API_KEY;
+  process.env.GEMINI_API_KEY = 'test-key';
+  const { POST } = await import('../src/app/api/ai/analyze/route.ts');
+  const originalFetch = globalThis.fetch;
+  const post = () =>
+    POST(
+      new Request('http://localhost/api/ai/analyze', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: 'Bu yeterince uzun bir test metnidir.', allowFallback: true }),
+      })
+    );
+  try {
+    globalThis.fetch = async () => new Response('unauthorized', { status: 401 });
+    const authRes = await post();
+    assert.equal(authRes.status, 502);
+    const authJson = await authRes.json();
+    assert.ok(authJson.error);
+    assert.equal(authJson.mode, undefined);
+
+    globalThis.fetch = async () => new Response('upstream error', { status: 500 });
+    const fbRes = await post();
+    assert.equal(fbRes.status, 200);
+    const fbJson = await fbRes.json();
+    assert.equal(fbJson.mode, 'MOCK_LOCAL');
+    assert.match(fbJson.result, /Tek Cümlelik Özet/);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (prevGeminiKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = prevGeminiKey;
+  }
+});

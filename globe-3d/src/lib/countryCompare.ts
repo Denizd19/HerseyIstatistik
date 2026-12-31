@@ -24,6 +24,12 @@ export function computeDeltaPct(a: number | null, b: number | null): number | nu
   return Number((((a - b) / Math.abs(b)) * 100).toFixed(1));
 }
 
+function formatSpeedCell(stat: ConnectivityCountryStat | null | undefined): string {
+  if (stat == null || !Number.isFinite(stat.downloadMbps)) return 'UNAVAILABLE';
+  const score = Number.isFinite(stat.qualityScore) ? ` (${stat.qualityScore})` : '';
+  return `${Math.round(stat.downloadMbps)} Mbps${score}`;
+}
+
 function formatWageCell(
   iso3: string,
   fxRatesUsd: Record<string, number> | null
@@ -93,16 +99,17 @@ export function computeCountryComparisonRows(
       deltaPct: computeDeltaPct(wageA.usdVal, wageB.usdVal),
     },
     makeRow('lifeExp', 'Yaşam Bekl.', lifeA, lifeB, (v) => `${FMT1.format(v)} yıl`),
-    makeRow(
-      'speed',
-      '4.5G/5G Hız (Skor)',
-      connA?.downloadMbps ?? null,
-      connB?.downloadMbps ?? null,
-      (v) => {
-        const sc = connA?.downloadMbps === v ? connA?.qualityScore : connB?.qualityScore;
-        return sc != null ? `${Math.round(v)} Mbps (${sc})` : `${Math.round(v)} Mbps`;
-      }
-    ),
+    {
+      key: 'speed',
+      label: '4.5G/5G Hız (Skor)',
+      aVal: connA?.downloadMbps ?? null,
+      bVal: connB?.downloadMbps ?? null,
+      aText: formatSpeedCell(connA),
+      bText: formatSpeedCell(connB),
+      aUnavailable: connA == null || !Number.isFinite(connA.downloadMbps),
+      bUnavailable: connB == null || !Number.isFinite(connB.downloadMbps),
+      deltaPct: computeDeltaPct(connA?.downloadMbps ?? null, connB?.downloadMbps ?? null),
+    },
     makeRow(
       'carbon',
       'Elektrik CO₂',

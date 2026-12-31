@@ -5,6 +5,12 @@ import { pathToFileURL, fileURLToPath } from 'node:url';
 const srcDir = path.resolve(process.cwd(), 'src') + path.sep;
 
 export async function resolve(specifier, context, nextResolve) {
+  if (specifier === 'next/server') {
+    return nextResolve(
+      pathToFileURL(path.resolve(process.cwd(), 'tests/next-server-shim.mjs')).href,
+      context
+    );
+  }
   if (specifier.startsWith('@/')) {
     const base = path.join(srcDir, specifier.slice(2));
     const candidates = [

@@ -156,7 +156,7 @@ export function searchOmniIndex(
         payload: { kind: 'airport', data: ap },
       });
       apCount += 1;
-      if (apCount >= (q ? 2 : 2)) break;
+      if (apCount >= (q ? 3 : 2)) break;
     }
   }
 

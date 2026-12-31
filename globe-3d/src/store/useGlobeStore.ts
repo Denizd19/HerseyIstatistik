@@ -247,6 +247,8 @@ export const useGlobeStore = create<GlobeStoreState>((set) => ({
       const mode = params.get('mode');
       const rawTab = params.get('tab');
       const rawCompare = params.get('compare')?.trim().toUpperCase() || null;
+      const compareIso3 =
+        rawCompare && /^[A-Z]{3}$/.test(rawCompare) ? rawCompare : null;
       const rawLayers = params.get('layers');
 
       const nextCamera: CameraState = {
@@ -274,7 +276,7 @@ export const useGlobeStore = create<GlobeStoreState>((set) => ({
           rawTab && VALID_DRAWER_TABS.has(rawTab)
             ? (rawTab as DrawerTabId)
             : state.activeDrawerTab,
-        compareCountryIso3: rawCompare || state.compareCountryIso3,
+        compareCountryIso3: compareIso3,
         selectedYear: year != null && year >= 1990 && year <= 2026 ? Math.round(year) : state.selectedYear,
         layers: nextLayers,
       };

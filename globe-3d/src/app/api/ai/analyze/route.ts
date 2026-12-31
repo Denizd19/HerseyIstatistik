@@ -133,7 +133,7 @@ export async function POST(request: Request) {
     });
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'UNKNOWN';
-    if (allowFallback) {
+    if (allowFallback && msg !== 'AUTH_ERROR') {
       const reason =
         err instanceof Error && err.name === 'AbortError'
           ? 'AI servisi zaman aşımına uğradı — deterministik kural tabanlı özet üretildi.'
