@@ -17,9 +17,10 @@ export const TRANSPARENT_1X1_PNG_BYTES = new Uint8Array([
 
 /**
  * Strict SSRF allowlist for RainViewer radar frame paths.
- * Accepts only paths like `/v2/radar/1700000000` or `/v2/radar/1700000000_0`.
+ * Accepts both legacy numeric paths (`/v2/radar/1700000000`) and current
+ * 2026+ hex-hash paths (`/v2/radar/da0cb1485100`), rejecting slashes, dots, or URLs.
  */
-const RAINVIEWER_PATH_RE = /^\/v2\/radar\/\d{9,11}(?:_[a-zA-Z0-9_-]{1,24})?$/;
+const RAINVIEWER_PATH_RE = /^\/v2\/radar\/[a-zA-Z0-9_-]{6,64}$/;
 
 export function isValidRainViewerPath(path: string): boolean {
   return typeof path === 'string' && RAINVIEWER_PATH_RE.test(path);

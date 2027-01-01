@@ -1119,6 +1119,7 @@ import { geoMercator } from 'd3-geo';
 test('P8-1 isValidRainViewerPath enforces strict SSRF allowlist', () => {
   assert.equal(isValidRainViewerPath('/v2/radar/1700000000'), true);
   assert.equal(isValidRainViewerPath('/v2/radar/1767225600_0'), true);
+  assert.equal(isValidRainViewerPath('/v2/radar/da0cb1485100'), true);
   assert.equal(isValidRainViewerPath('https://evil.example/v2/radar/1700000000'), false);
   assert.equal(isValidRainViewerPath('/v2/radar/1700000000/../../etc/passwd'), false);
   assert.equal(isValidRainViewerPath('/v2/satellite/1700000000'), false);
