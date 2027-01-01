@@ -537,7 +537,7 @@ export default function GlobeCanvas({
     void loadFrameTex(frame.path).then((tex) => {
       if (cancelled || !tex || !rainMeshRef.current) return;
       rainMeshRef.current.material.map = tex;
-      rainMeshRef.current.material.opacity = weatherOpacity;
+      rainMeshRef.current.material.opacity = useWeatherStore.getState().opacity;
       rainMeshRef.current.material.needsUpdate = true;
       rainMeshRef.current.visible = true;
 
@@ -553,7 +553,7 @@ export default function GlobeCanvas({
     return () => {
       cancelled = true;
     };
-  }, [globeReady, weatherLayers.rainRadar, radarStatus, radarFrames, radarFrameIndex, weatherOpacity]);
+  }, [globeReady, weatherLayers.rainRadar, radarStatus, radarFrames, radarFrameIndex]);
 
   // 2) Weather Layer: Satellite Clouds (NASA GIBS / NOAA nowCOAST / Optional OWM)
   useEffect(() => {
@@ -1232,10 +1232,10 @@ export default function GlobeCanvas({
               </button>
               <button
                 type="button"
-                onClick={() => window.location.reload()}
+                onClick={() => setWebglLost(false)}
                 className="rounded-xl border border-white/15 bg-white/5 px-4 py-2 text-xs font-semibold text-slate-200 hover:bg-white/10"
               >
-                3D Sahneyi Yenile
+                3D Sahneyi Tekrar Dene
               </button>
             </div>
           </div>

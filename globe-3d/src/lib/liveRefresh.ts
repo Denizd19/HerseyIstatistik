@@ -41,6 +41,22 @@ export function nextReconnectDelayMs(
   return Math.min(maxMs, baseMs * 2 ** Math.min(safeAttempt, 5));
 }
 
+/**
+ * Exponential backoff for polling timers on consecutive fetch errors.
+ * Returns `baseMs` when `consecutiveErrors === 0`, then doubles up to `maxMs`.
+ */
+export function nextPollingBackoffMs(
+  baseMs: number,
+  consecutiveErrors: number,
+  maxMs = 5 * 60_000
+): number {
+  const errs = Number.isFinite(consecutiveErrors)
+    ? Math.max(0, Math.floor(consecutiveErrors))
+    : 0;
+  if (errs === 0) return baseMs;
+  return Math.min(maxMs, baseMs * 2 ** Math.min(errs, 5));
+}
+
 /** Human-readable "X sn önce" age label for the last successful sync. */
 export function formatSyncAge(ageSec: number): string {
   if (!Number.isFinite(ageSec) || ageSec < 0) return '—';

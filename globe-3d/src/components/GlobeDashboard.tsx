@@ -27,7 +27,11 @@ import {
 import { findCityById, loadCityCatalog } from '@/lib/cityCatalog';
 import { parseSceneDeepLink, serializeSceneDeepLink } from '@/lib/deepLink';
 import { loadUserPrefs, saveUserPrefs } from '@/lib/userPrefs';
-import { getLayerPollingMs, isLiveUpdateAllowed } from '@/lib/liveRefresh';
+import {
+  getLayerPollingMs,
+  isLiveUpdateAllowed,
+  nextPollingBackoffMs,
+} from '@/lib/liveRefresh';
 import { fetchAirQualityData } from '@/services/airQualityService';
 import { fetchAuroraForecast } from '@/services/auroraService';
 import { fetchConnectivityData } from '@/services/connectivityService';
@@ -420,20 +424,37 @@ export default function GlobeDashboard() {
     activeWebcam,
   ]);
 
-  // Historical Time-Lapse autoplay (1990..2026)
+  // Historical Time-Lapse autoplay (1990..2026) — stable deps so interval is never recreated per tick
   useEffect(() => {
     if (!isPlayingTimeline) return;
     const timer = setInterval(() => {
-      setSelectedYear(selectedYear >= 2026 ? 1990 : selectedYear + 1);
+      const curYear = useGlobeStore.getState().selectedYear;
+      setSelectedYear(curYear >= 2026 ? 1990 : curYear + 1);
     }, 450);
     return () => clearInterval(timer);
-  }, [isPlayingTimeline, selectedYear, setSelectedYear]);
+  }, [isPlayingTimeline, setSelectedYear]);
 
-  // 1) USGS Earthquakes (medium tier, gated by layer, rolling window 250, AbortController)
+  // 1) USGS Earthquakes (medium tier, gated by hydration + layer, rolling window 250, AbortController + backoff)
   useEffect(() => {
-    if (!layers.earthquakes || livePaused) return;
+    if (!prefsHydrated || !layers.earthquakes || livePaused) return;
     let cancelled = false;
     let activeAbort: AbortController | null = null;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let consecutiveErrors = 0;
+    const baseMs = getLayerPollingMs('medium', refreshRate);
+
+    const scheduleNext = () => {
+      if (cancelled) return;
+      const delay = nextPollingBackoffMs(baseMs, consecutiveErrors, 5 * 60_000);
+      timer = setTimeout(() => {
+        if (isLiveUpdateAllowed(document.visibilityState === 'hidden', false)) {
+          void load();
+        } else {
+          scheduleNext();
+        }
+      }, delay);
+    };
+
     const load = async () => {
       activeAbort?.abort();
       const ctrl = new AbortController();
@@ -441,25 +462,30 @@ export default function GlobeDashboard() {
       try {
         const res = await fetchEarthquakes(earthquakeFeed, ctrl.signal);
         if (!cancelled && !ctrl.signal.aborted) {
-          setEarthquakes(res.items.slice(0, 250));
+          consecutiveErrors = 0;
+          if (res.items.length > 0) {
+            setEarthquakes(res.items.slice(0, 250));
+          }
           setEarthquakeBbox(res.bbox ?? null);
           setSourceStatus('earthquakes', res.source);
           markLiveSync();
         }
       } catch {
-        if (!cancelled && !ctrl.signal.aborted) setSourceStatus('earthquakes', 'fallback');
+        if (!cancelled && !ctrl.signal.aborted) {
+          consecutiveErrors += 1;
+          setSourceStatus('earthquakes', 'fallback');
+        }
+      } finally {
+        scheduleNext();
       }
     };
     void load();
-    const timer = setInterval(() => {
-      if (isLiveUpdateAllowed(document.visibilityState === 'hidden', false)) void load();
-    }, getLayerPollingMs('medium', refreshRate));
     return () => {
       cancelled = true;
       activeAbort?.abort();
-      clearInterval(timer);
+      if (timer) clearTimeout(timer);
     };
-  }, [layers.earthquakes, earthquakeFeed, livePaused, refreshRate, manualRefreshTick, visibleTick, setSourceStatus, markLiveSync]);
+  }, [prefsHydrated, layers.earthquakes, earthquakeFeed, livePaused, refreshRate, manualRefreshTick, visibleTick, setSourceStatus, markLiveSync]);
 
   // 2) NASA EONET Natural Disasters (medium tier, gated by layer, rolling window 80, AbortController)
   useEffect(() => {
@@ -817,11 +843,26 @@ export default function GlobeDashboard() {
       .catch(() => {});
   }, []);
 
-  // 15b) Shared RainViewer Radar Metadata (lazy fetch ONLY when rainRadar is ON, 3-min SWR)
+  // 15b) Shared RainViewer Radar Metadata (lazy fetch ONLY when hydrated & rainRadar is ON, 3-min SWR + exponential backoff, preserves last valid frames on error)
   useEffect(() => {
-    if (!rainRadarEnabled) return;
+    if (!prefsHydrated || !rainRadarEnabled) return;
     let cancelled = false;
     let activeAbort: AbortController | null = null;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let consecutiveErrors = 0;
+
+    const scheduleNext = () => {
+      if (cancelled) return;
+      const delay = nextPollingBackoffMs(3 * 60_000, consecutiveErrors, 10 * 60_000);
+      timer = setTimeout(() => {
+        if (isLiveUpdateAllowed(document.visibilityState === 'hidden', livePaused)) {
+          void loadMeta();
+        } else {
+          scheduleNext();
+        }
+      }, delay);
+    };
+
     const loadMeta = async () => {
       activeAbort?.abort();
       const ctrl = new AbortController();
@@ -829,34 +870,49 @@ export default function GlobeDashboard() {
       try {
         const meta = await fetchRainViewerMetadata(ctrl.signal);
         if (!cancelled && !ctrl.signal.aborted) {
-          setRadarMeta(
-            meta.host,
-            meta.past,
-            radarStatusToLayerSource(meta.status),
-            meta.status,
-            meta.updatedAt
-          );
-          markLiveSync();
+          if (meta.past.length > 0) {
+            consecutiveErrors = 0;
+            setRadarMeta(
+              meta.host,
+              meta.past,
+              radarStatusToLayerSource(meta.status),
+              meta.status,
+              meta.updatedAt
+            );
+            markLiveSync();
+          } else {
+            consecutiveErrors += 1;
+            const prevFrames = useWeatherStore.getState().radarFrames;
+            if (prevFrames.length > 0) {
+              // Preserve last valid frames instead of wiping radar on transient empty payload
+              setWeatherSourceStatus('rainRadar', 'cache');
+            } else {
+              setRadarMeta(meta.host, [], 'fallback', 'UNAVAILABLE', meta.updatedAt);
+            }
+          }
         }
       } catch {
         if (!cancelled && !ctrl.signal.aborted) {
-          setRadarMeta('https://tilecache.rainviewer.com', [], 'fallback', 'UNAVAILABLE');
-          setWeatherSourceStatus('rainRadar', 'fallback');
+          consecutiveErrors += 1;
+          const prevFrames = useWeatherStore.getState().radarFrames;
+          if (prevFrames.length > 0) {
+            setWeatherSourceStatus('rainRadar', 'cache');
+          } else {
+            setRadarMeta('https://tilecache.rainviewer.com', [], 'fallback', 'UNAVAILABLE');
+            setWeatherSourceStatus('rainRadar', 'fallback');
+          }
         }
+      } finally {
+        scheduleNext();
       }
     };
     void loadMeta();
-    const timer = setInterval(() => {
-      if (isLiveUpdateAllowed(document.visibilityState === 'hidden', livePaused)) {
-        void loadMeta();
-      }
-    }, 3 * 60_000);
     return () => {
       cancelled = true;
       activeAbort?.abort();
-      clearInterval(timer);
+      if (timer) clearTimeout(timer);
     };
-  }, [rainRadarEnabled, livePaused, manualRefreshTick, visibleTick, setRadarMeta, setWeatherSourceStatus, markLiveSync]);
+  }, [prefsHydrated, rainRadarEnabled, livePaused, manualRefreshTick, visibleTick, setRadarMeta, setWeatherSourceStatus, markLiveSync]);
 
   // 15c) Shared RainViewer 2-hour playback timer (works in both 3D Globe and 2D Mercator)
   useEffect(() => {
@@ -936,6 +992,20 @@ export default function GlobeDashboard() {
       cancelled = true;
     };
   }, [epidemicEnabled, selectedDisease, setEpidemicSourceStatus]);
+
+  // Hold map/globe mount until client prefs + URL hydration finishes so 3D/2D never half-mounts and jumps
+  if (!prefsHydrated || !modeChecked) {
+    return (
+      <main className="relative flex h-screen w-screen items-center justify-center overflow-hidden bg-[#030712] text-slate-300">
+        <div className="flex flex-col items-center gap-3">
+          <div className="h-9 w-9 animate-spin rounded-full border-2 border-cyan-500/30 border-t-cyan-400" />
+          <span className="font-mono text-xs tracking-wider text-slate-400">
+            HerŞeyİstatistik yükleniyor…
+          </span>
+        </div>
+      </main>
+    );
+  }
 
   return (
     <main className="relative h-screen w-screen overflow-hidden bg-[#030712]">

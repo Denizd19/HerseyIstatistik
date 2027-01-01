@@ -1023,6 +1023,7 @@ import {
   getLayerPollingMs,
   computeEntityDiff,
   applyEntityDiff,
+  nextPollingBackoffMs,
 } from '../src/lib/liveRefresh.ts';
 
 test('P7-1 getLayerPollingMs returns monotonic fast < normal < eco intervals per tier', () => {
@@ -1034,6 +1035,10 @@ test('P7-1 getLayerPollingMs returns monotonic fast < normal < eco intervals per
   }
   assert.ok(getLayerPollingMs('high', 'normal') < getLayerPollingMs('medium', 'normal'));
   assert.ok(getLayerPollingMs('medium', 'normal') < getLayerPollingMs('low', 'normal'));
+  assert.equal(nextPollingBackoffMs(30_000, 0), 30_000);
+  assert.equal(nextPollingBackoffMs(30_000, 1), 60_000);
+  assert.equal(nextPollingBackoffMs(30_000, 2), 120_000);
+  assert.equal(nextPollingBackoffMs(30_000, 10, 300_000), 300_000);
 });
 
 test('P7-2 computeEntityDiff + applyEntityDiff handles add, update, remove, and no-op', () => {
