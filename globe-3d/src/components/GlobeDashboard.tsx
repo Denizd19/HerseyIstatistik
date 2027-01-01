@@ -25,6 +25,7 @@ import {
 } from '@/lib/deadReckoning';
 import { findCityById, loadCityCatalog } from '@/lib/cityCatalog';
 import { parseSceneDeepLink, serializeSceneDeepLink } from '@/lib/deepLink';
+import { loadUserPrefs, saveUserPrefs } from '@/lib/userPrefs';
 import { isLiveUpdateAllowed } from '@/lib/liveRefresh';
 import { fetchAirQualityData } from '@/services/airQualityService';
 import { fetchAuroraForecast } from '@/services/auroraService';
@@ -151,6 +152,12 @@ export default function GlobeDashboard() {
   const setSourceStatus = useGlobeStore((s) => s.setSourceStatus);
   const setProjectionMode = useGlobeStore((s) => s.setProjectionMode);
   const hydrateFromUrlParams = useGlobeStore((s) => s.hydrateFromUrlParams);
+  const hydrateFromUserPrefs = useGlobeStore((s) => s.hydrateFromUserPrefs);
+  const setPrefsHydrated = useGlobeStore((s) => s.setPrefsHydrated);
+  const prefsHydrated = useGlobeStore((s) => s.prefsHydrated);
+  const isLiveUpdates = useGlobeStore((s) => s.isLiveUpdates);
+  const leftPanelOpen = useGlobeStore((s) => s.leftPanelOpen);
+  const layerDensity = useGlobeStore((s) => s.layerDensity);
   const camera = useGlobeStore((s) => s.camera);
   const layers = useGlobeStore((s) => s.layers);
   const selectedEntity = useGlobeStore((s) => s.selectedEntity);
@@ -309,22 +316,31 @@ export default function GlobeDashboard() {
     setDeepLinkDone((p) => ({ ...p, city: true }));
   }, [cities, deepLinkDone.city, deepLinkParams, selectEntity, flyTo]);
 
-  // Hydrate initial view, mode, year & layers from URL query params or localStorage
+  // Hydrate initial view, mode, year & layers:
+  // 1) Load per-user localStorage preferences (globe3d:prefs:v1) on client mount (SSR-safe)
+  // 2) Apply URL deep-link params ON TOP so shared links always override localStorage
   useEffect(() => {
+    const savedPrefs = loadUserPrefs();
+    if (savedPrefs) {
+      hydrateFromUserPrefs(savedPrefs);
+    }
+
     const params = new URLSearchParams(window.location.search);
     const parsed = parseSceneDeepLink(params);
     if (params.size > 0) hydrateFromUrlParams(params);
 
-    if (parsed.hasAnySceneParam) {
+    setPrefsHydrated(true);
+
+    if (parsed.hasAnySceneParam || savedPrefs) {
       setShowModePicker(false);
       setModeChecked(true);
       return;
     }
 
     try {
-      const saved = window.localStorage.getItem(PROJECTION_PREF_KEY);
-      if (saved === '3d' || saved === '2d') {
-        setProjectionMode(saved);
+      const legacySaved = window.localStorage.getItem(PROJECTION_PREF_KEY);
+      if (legacySaved === '3d' || legacySaved === '2d') {
+        setProjectionMode(legacySaved);
         setShowModePicker(false);
         setModeChecked(true);
         return;
@@ -335,7 +351,23 @@ export default function GlobeDashboard() {
 
     setShowModePicker(true);
     setModeChecked(true);
-  }, [hydrateFromUrlParams, setProjectionMode]);
+  }, [hydrateFromUserPrefs, hydrateFromUrlParams, setPrefsHydrated, setProjectionMode]);
+
+  // Persist user preferences to localStorage (globe3d:prefs:v1) after client hydration
+  useEffect(() => {
+    if (!prefsHydrated || !modeChecked || showModePicker) return;
+    const timer = setTimeout(() => {
+      saveUserPrefs({
+        layers,
+        projectionMode,
+        isLiveUpdates: isLiveUpdates && !livePaused,
+        leftPanelOpen,
+        layerDensity,
+        camera,
+      });
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [prefsHydrated, modeChecked, showModePicker, layers, projectionMode, isLiveUpdates, livePaused, leftPanelOpen, layerDensity, camera]);
 
   // Keep URL query params synced with mode, year, camera + active layers + Deep-Link v2
   useEffect(() => {

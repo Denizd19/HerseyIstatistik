@@ -16,6 +16,13 @@ import { searchOmniIndex } from '../src/lib/omniSearch.ts';
 import { computeCountryComparisonRows } from '../src/lib/countryCompare.ts';
 import { parseSceneDeepLink, serializeSceneDeepLink } from '../src/lib/deepLink.ts';
 import { buildDeterministicLocalAnalysis } from '../src/lib/aiBriefing.ts';
+import { DEFAULT_LAYERS } from '../src/store/useGlobeStore.ts';
+import {
+  clearUserPrefs,
+  loadUserPrefs,
+  saveUserPrefs,
+  USER_PREFS_STORAGE_KEY,
+} from '../src/lib/userPrefs.ts';
 import {
   latLngToUnitCoords,
   isPointVisibleFromCamera,
@@ -962,4 +969,51 @@ test('P6-1 swrFetch: fresh hit, stale serve + singleflight background refresh', 
   const r4 = await swrFetch(key, 30, fetcher);
   assert.equal(r4.data.v, 2);
   assert.equal(r4.stale, false);
+});
+
+test('Sade ilk açılış: yalnızca çekirdek katman (population) açık, isteğe bağlı katmanlar kapalıdır', () => {
+  assert.equal(DEFAULT_LAYERS.population, true);
+  for (const offKey of ['flights', 'maritime', 'iss', 'submarineCables', 'webcams', 'earthquakes', 'eonet', 'cyberThreats', 'news']) {
+    assert.equal(DEFAULT_LAYERS[offKey], false, `Beklenmeyen açık katman: ${offKey}`);
+  }
+});
+
+test('Kullanıcı tercih hafızası (globe3d:prefs:v1): kaydet/yükle, bozuk JSON koruması, URL önceliği ve sıfırlama', () => {
+  const mem = new Map();
+  const mockStorage = {
+    getItem: (k) => (mem.has(k) ? mem.get(k) : null),
+    setItem: (k, v) => mem.set(k, v),
+    removeItem: (k) => mem.delete(k),
+  };
+
+  mockStorage.setItem(USER_PREFS_STORAGE_KEY, '{broken-json');
+  assert.equal(loadUserPrefs(mockStorage), null);
+
+  saveUserPrefs(
+    {
+      layers: { ...DEFAULT_LAYERS, flights: true, earthquakes: true },
+      projectionMode: '2d',
+      isLiveUpdates: false,
+      leftPanelOpen: true,
+      layerDensity: 0.6,
+      camera: { lat: 41, lng: 29, altitude: 1.4 },
+    },
+    mockStorage
+  );
+  const loaded = loadUserPrefs(mockStorage);
+  assert.ok(loaded);
+  assert.equal(loaded.projectionMode, '2d');
+  assert.equal(loaded.layers.flights, true);
+  assert.equal(loaded.layers.earthquakes, true);
+  assert.equal(loaded.leftPanelOpen, true);
+
+  useGlobeStore.getState().hydrateFromUserPrefs(loaded);
+  assert.equal(useGlobeStore.getState().projectionMode, '2d');
+  useGlobeStore.getState().hydrateFromUrlParams(new URLSearchParams('mode=3d&layers=webcams'));
+  assert.equal(useGlobeStore.getState().projectionMode, '3d');
+  assert.equal(useGlobeStore.getState().layers.webcams, true);
+  assert.equal(useGlobeStore.getState().layers.flights, false);
+
+  clearUserPrefs(mockStorage);
+  assert.equal(loadUserPrefs(mockStorage), null);
 });

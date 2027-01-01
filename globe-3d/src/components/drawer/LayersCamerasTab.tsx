@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { MapPin, Search, Video } from 'lucide-react';
+import { MapPin, RotateCcw, Search, Video } from 'lucide-react';
 import type { CameraStreamType, LayerId, LiveWebcamItem } from '@/services/types';
 import { useEpidemicStore } from '@/store/useEpidemicStore';
 import { useGlobeStore } from '@/store/useGlobeStore';
@@ -48,6 +48,7 @@ export default function LayersCamerasTab({
 }: LayersCamerasTabProps) {
   const layers = useGlobeStore((s) => s.layers);
   const toggleLayer = useGlobeStore((s) => s.toggleLayer);
+  const resetPreferences = useGlobeStore((s) => s.resetPreferences);
   const openWebcam = useGlobeStore((s) => s.openWebcam);
   const flyTo = useGlobeStore((s) => s.flyTo);
 
@@ -218,8 +219,22 @@ export default function LayersCamerasTab({
 
       {/* Global Layers */}
       <div className="space-y-1">
-        <div className="text-[9px] font-bold uppercase tracking-wider text-slate-400">
-          Küresel Katmanlar
+        <div className="flex items-center justify-between">
+          <div className="text-[9px] font-bold uppercase tracking-wider text-slate-400">
+            Küresel Katmanlar
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              resetPreferences();
+              useEpidemicStore.getState().setEnabled(false);
+            }}
+            className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/[0.04] px-1.5 py-0.5 text-[9px] font-semibold text-slate-300 hover:border-amber-400/45 hover:text-amber-200"
+            title="Kaydedilmiş tercihleri temizle ve sade varsayılanlara dön"
+          >
+            <RotateCcw className="h-2.5 w-2.5" />
+            Varsayılana Sıfırla
+          </button>
         </div>
         {QUICK_GLOBE_LAYERS.map((item) => {
           const on = layers[item.id];

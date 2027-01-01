@@ -12,7 +12,10 @@ import {
   Layers,
   Newspaper,
   Orbit,
+  Pause,
   Plane,
+  Play,
+  RotateCcw,
   Search,
   ShieldAlert,
   Sparkles,
@@ -135,15 +138,12 @@ export default function LeftLayerPanel({
   cables,
   vessels,
 }: LeftLayerPanelProps) {
-  const [open, setOpen] = useState(true);
+  const open = useGlobeStore((s) => s.leftPanelOpen);
+  const setOpen = useGlobeStore((s) => s.setLeftPanelOpen);
+  const isLiveUpdates = useGlobeStore((s) => s.isLiveUpdates);
+  const toggleLiveUpdates = useGlobeStore((s) => s.toggleLiveUpdates);
+  const resetPreferences = useGlobeStore((s) => s.resetPreferences);
   const [query, setQuery] = useState('');
-
-  // Collapse panel on narrow mobile viewports after hydration so 3D globe stays visible
-  useEffect(() => {
-    if (window.innerWidth < 768) {
-      setOpen(false);
-    }
-  }, []);
 
   const layers = useGlobeStore((s) => s.layers);
   const populationMetric = useGlobeStore((s) => s.populationMetric);
@@ -284,14 +284,40 @@ export default function LeftLayerPanel({
             {activeCount}/16
           </span>
         </div>
-        <button
-          type="button"
-          onClick={() => setOpen(false)}
-          aria-label="Katman panelini daralt"
-          className="rounded-lg p-1 text-slate-400 hover:bg-white/10 hover:text-white"
-        >
-          <ChevronLeft className="h-4 w-4" />
-        </button>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={toggleLiveUpdates}
+            title={isLiveUpdates ? 'Canlı güncellemeleri duraklat' : 'Canlı güncellemeleri sürdür'}
+            className={`rounded-lg border px-1.5 py-1 text-[10px] ${
+              isLiveUpdates
+                ? 'border-emerald-400/35 bg-emerald-500/15 text-emerald-300'
+                : 'border-amber-400/35 bg-amber-500/15 text-amber-300'
+            }`}
+          >
+            {isLiveUpdates ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              resetPreferences();
+              useEpidemicStore.getState().setEnabled(false);
+            }}
+            title="Varsayılana Sıfırla (tercihleri temizle)"
+            className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/[0.04] px-1.5 py-1 text-[9px] font-semibold text-slate-300 hover:border-amber-400/45 hover:text-amber-200"
+          >
+            <RotateCcw className="h-3 w-3" />
+            <span>Sıfırla</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setOpen(false)}
+            aria-label="Katman panelini daralt"
+            className="rounded-lg p-1 text-slate-400 hover:bg-white/10 hover:text-white"
+          >
+            <ChevronLeft className="h-4 w-4" />
+          </button>
+        </div>
       </div>
 
       {/* Global Search */}

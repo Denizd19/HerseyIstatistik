@@ -178,6 +178,8 @@ export default function GlobeCanvas({
   const radarTexCacheRef = useRef<Map<string, THREE.CanvasTexture>>(new Map());
   const weatherGridRef = useRef<WeatherGridResponse | null>(null);
   const zoomTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isMountedRef = useRef(false);
+  const pendingGlobeReadyRef = useRef(false);
   const [dimensions, setDimensions] = useState({ width: 1280, height: 720 });
   const [globeReady, setGlobeReady] = useState(false);
   const [webglLost, setWebglLost] = useState(false);
@@ -243,6 +245,26 @@ export default function GlobeCanvas({
       earthMatRef.current = null;
     };
   }, [customEarthMaterial]);
+
+  // Guard against onGlobeReady firing synchronously before React finishes mounting
+  useEffect(() => {
+    isMountedRef.current = true;
+    if (pendingGlobeReadyRef.current) {
+      pendingGlobeReadyRef.current = false;
+      setGlobeReady(true);
+    }
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  const handleGlobeReady = useCallback(() => {
+    if (isMountedRef.current) {
+      setGlobeReady(true);
+    } else {
+      pendingGlobeReadyRef.current = true;
+    }
+  }, []);
 
   useEffect(() => {
     const update = () =>
@@ -1043,6 +1065,7 @@ export default function GlobeCanvas({
   const handleZoom = (pov: { lat: number; lng: number; altitude: number }) => {
     if (zoomTimerRef.current) clearTimeout(zoomTimerRef.current);
     zoomTimerRef.current = setTimeout(() => {
+      if (!isMountedRef.current) return;
       setCamera({
         lat: Number(pov.lat.toFixed(2)),
         lng: Number(pov.lng.toFixed(2)),
@@ -1250,13 +1273,13 @@ export default function GlobeCanvas({
         atmosphereColor="#06b6d4"
         atmosphereAltitude={0.21}
         showGraticules={showGraticules}
-        onGlobeReady={() => setGlobeReady(true)}
+        onGlobeReady={handleGlobeReady}
         onGlobeClick={({ lat, lng }: { lat: number; lng: number }) => {
           // Uçak tıklamasıyla aynı anda tetiklenen yüzey tıklaması uçuş seçimini ezmesin
           if (performance.now() - lastFlightPickAtRef.current < 600) return;
           void fetchPointWeather(lat, lng)
             .then((data) => {
-              selectEntity({ type: 'weatherPoint', data });
+              if (isMountedRef.current) selectEntity({ type: 'weatherPoint', data });
             })
             .catch(() => {});
         }}

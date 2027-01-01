@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { readFiniteNumberParam } from '@/lib/urlParams';
+import { clearUserPrefs, type PersistedUserPrefs } from '@/lib/userPrefs';
 import type {
   AirQualityRenderMode,
   CameraState,
@@ -60,6 +61,9 @@ export interface GlobeStoreState {
   showGraticules: boolean;
   enableTiledMap: boolean;
   autoRotate: boolean;
+  isLiveUpdates: boolean;
+  leftPanelOpen: boolean;
+  prefsHydrated: boolean;
   layerDensity: number;
   selectedYear: number;
   isPlayingTimeline: boolean;
@@ -88,6 +92,11 @@ export interface GlobeStoreState {
   toggleGraticules: () => void;
   toggleAutoRotate: () => void;
   stopAutoRotateOnInteract: () => void;
+  toggleLiveUpdates: () => void;
+  setLeftPanelOpen: (open: boolean) => void;
+  setPrefsHydrated: (hydrated: boolean) => void;
+  hydrateFromUserPrefs: (prefs: PersistedUserPrefs | null) => void;
+  resetPreferences: () => void;
   setLayerDensity: (density: number) => void;
   setSelectedYear: (year: number) => void;
   togglePlayTimeline: () => void;
@@ -127,25 +136,31 @@ export const ALL_LAYER_IDS: LayerId[] = [
 
 export const DEFAULT_CAMERA: CameraState = { lat: 36, lng: 32, altitude: 2.15 };
 
+/**
+ * Minimal first-visit defaults: only core country borders/choropleth enabled.
+ * All optional telemetry layers start OFF (lazy-fetched only when enabled).
+ */
+export const DEFAULT_LAYERS: Record<LayerId, boolean> = {
+  earthquakes: false,
+  eonet: false,
+  forestWatch: false,
+  airQuality: false,
+  electricity: false,
+  aurora: false,
+  population: true,
+  demography: false,
+  flights: false,
+  maritime: false,
+  iss: false,
+  submarineCables: false,
+  cyberThreats: false,
+  connectivity: false,
+  news: false,
+  webcams: false,
+};
+
 export const useGlobeStore = create<GlobeStoreState>((set) => ({
-  layers: {
-    earthquakes: true,
-    eonet: true,
-    forestWatch: false,
-    airQuality: false,
-    electricity: false,
-    aurora: false,
-    population: true,
-    demography: true,
-    flights: true,
-    maritime: false,
-    iss: true,
-    submarineCables: true,
-    cyberThreats: false,
-    connectivity: false,
-    news: true,
-    webcams: true,
-  },
+  layers: { ...DEFAULT_LAYERS },
   projectionMode: '3d',
   populationMetric: 'population',
   populationMode: 'polygons',
@@ -157,6 +172,9 @@ export const useGlobeStore = create<GlobeStoreState>((set) => ({
   showGraticules: true,
   enableTiledMap: true,
   autoRotate: true,
+  isLiveUpdates: true,
+  leftPanelOpen: false,
+  prefsHydrated: false,
   layerDensity: 0.8,
   selectedYear: 2026,
   isPlayingTimeline: false,
@@ -218,6 +236,44 @@ export const useGlobeStore = create<GlobeStoreState>((set) => ({
   toggleAutoRotate: () => set((state) => ({ autoRotate: !state.autoRotate })),
   stopAutoRotateOnInteract: () =>
     set((state) => (state.autoRotate ? { autoRotate: false } : state)),
+  toggleLiveUpdates: () => set((state) => ({ isLiveUpdates: !state.isLiveUpdates })),
+  setLeftPanelOpen: (leftPanelOpen) => set({ leftPanelOpen }),
+  setPrefsHydrated: (prefsHydrated) => set({ prefsHydrated }),
+  hydrateFromUserPrefs: (prefs) =>
+    set((state) => {
+      if (!prefs) return state;
+      const mergedLayers: Record<LayerId, boolean> = { ...DEFAULT_LAYERS };
+      for (const id of ALL_LAYER_IDS) {
+        if (typeof prefs.layers[id] === 'boolean') {
+          mergedLayers[id] = prefs.layers[id]!;
+        }
+      }
+      return {
+        layers: mergedLayers,
+        projectionMode: prefs.projectionMode,
+        isLiveUpdates: prefs.isLiveUpdates,
+        leftPanelOpen: prefs.leftPanelOpen,
+        layerDensity: prefs.layerDensity,
+        camera: prefs.camera ?? state.camera,
+      };
+    }),
+  resetPreferences: () => {
+    clearUserPrefs();
+    set({
+      layers: { ...DEFAULT_LAYERS },
+      projectionMode: '3d',
+      isLiveUpdates: true,
+      leftPanelOpen: false,
+      layerDensity: 0.8,
+      camera: DEFAULT_CAMERA,
+      flyTarget: DEFAULT_CAMERA,
+      selectedEntity: null,
+      compareCountryIso3: null,
+      activeWebcam: null,
+      activeDrawerTab: 'overview',
+      autoRotate: true,
+    });
+  },
   setLayerDensity: (density) => set({ layerDensity: density }),
   setSelectedYear: (year) =>
     set({ selectedYear: Math.max(1990, Math.min(2026, Math.round(year))) }),

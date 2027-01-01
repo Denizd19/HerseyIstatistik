@@ -38,7 +38,7 @@ export default function PriorityAlertFeed({
   cyberThreats,
   aurora,
 }: PriorityAlertFeedProps) {
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(false);
   const camera = useGlobeStore((s) => s.camera);
   const flyTo = useGlobeStore((s) => s.flyTo);
   const selectEntity = useGlobeStore((s) => s.selectEntity);
