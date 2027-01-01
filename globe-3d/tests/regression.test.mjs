@@ -1017,3 +1017,90 @@ test('Kullanıcı tercih hafızası (globe3d:prefs:v1): kaydet/yükle, bozuk JSO
   clearUserPrefs(mockStorage);
   assert.equal(loadUserPrefs(mockStorage), null);
 });
+
+// ---------- P7: Live Refresh Engine (tiered polling, diff helper, prefs persistence) ----------
+import {
+  getLayerPollingMs,
+  computeEntityDiff,
+  applyEntityDiff,
+} from '../src/lib/liveRefresh.ts';
+
+test('P7-1 getLayerPollingMs returns monotonic fast < normal < eco intervals per tier', () => {
+  for (const tier of ['high', 'medium', 'low']) {
+    const fast = getLayerPollingMs(tier, 'fast');
+    const normal = getLayerPollingMs(tier, 'normal');
+    const eco = getLayerPollingMs(tier, 'eco');
+    assert.ok(fast > 0 && fast < normal && normal < eco, `Invalid progression for ${tier}`);
+  }
+  assert.ok(getLayerPollingMs('high', 'normal') < getLayerPollingMs('medium', 'normal'));
+  assert.ok(getLayerPollingMs('medium', 'normal') < getLayerPollingMs('low', 'normal'));
+});
+
+test('P7-2 computeEntityDiff + applyEntityDiff handles add, update, remove, and no-op', () => {
+  const prev = [
+    { id: 'a', v: 1 },
+    { id: 'b', v: 2 },
+  ];
+  const next = [
+    { id: 'a', v: 1 },
+    { id: 'b', v: 20 },
+    { id: 'c', v: 3 },
+  ];
+  const diff = computeEntityDiff(prev, next, (x) => String(x.v));
+  assert.equal(diff.added.length, 1);
+  assert.equal(diff.added[0].id, 'c');
+  assert.equal(diff.updated.length, 1);
+  assert.equal(diff.updated[0].id, 'b');
+  assert.equal(diff.removedIds.length, 0);
+
+  const applied = applyEntityDiff(prev, diff);
+  assert.deepEqual(
+    applied.map((x) => `${x.id}:${x.v}`).sort(),
+    ['a:1', 'b:20', 'c:3']
+  );
+
+  const removalDiff = computeEntityDiff(applied, [{ id: 'c', v: 3 }], (x) => String(x.v));
+  assert.deepEqual(removalDiff.removedIds.sort(), ['a', 'b']);
+  const afterRemove = applyEntityDiff(applied, removalDiff);
+  assert.deepEqual(afterRemove, [{ id: 'c', v: 3 }]);
+});
+
+test('P7-3 refreshRate + livePaused sync & persistence in globe3d:prefs:v1', () => {
+  const mem = new Map();
+  const mockStorage = {
+    getItem: (k) => (mem.has(k) ? mem.get(k) : null),
+    setItem: (k, v) => mem.set(k, v),
+    removeItem: (k) => mem.delete(k),
+  };
+
+  saveUserPrefs(
+    {
+      layers: { ...DEFAULT_LAYERS, earthquakes: true },
+      projectionMode: '3d',
+      isLiveUpdates: false,
+      refreshRate: 'fast',
+      leftPanelOpen: false,
+      layerDensity: 0.8,
+      camera: { lat: 36, lng: 32, altitude: 2.15 },
+    },
+    mockStorage
+  );
+  const loaded = loadUserPrefs(mockStorage);
+  assert.ok(loaded);
+  assert.equal(loaded.refreshRate, 'fast');
+  assert.equal(loaded.isLiveUpdates, false);
+
+  const store = useGlobeStore.getState();
+  store.hydrateFromUserPrefs(loaded);
+  assert.equal(useGlobeStore.getState().refreshRate, 'fast');
+  assert.equal(useGlobeStore.getState().livePaused, true);
+  assert.equal(useGlobeStore.getState().isLiveUpdates, false);
+
+  const beforeTick = useGlobeStore.getState().manualRefreshTick;
+  useGlobeStore.getState().triggerManualRefresh();
+  assert.equal(useGlobeStore.getState().manualRefreshTick, beforeTick + 1);
+
+  useGlobeStore.getState().toggleLivePaused();
+  assert.equal(useGlobeStore.getState().livePaused, false);
+  assert.equal(useGlobeStore.getState().isLiveUpdates, true);
+});

@@ -26,7 +26,7 @@ import {
 import { findCityById, loadCityCatalog } from '@/lib/cityCatalog';
 import { parseSceneDeepLink, serializeSceneDeepLink } from '@/lib/deepLink';
 import { loadUserPrefs, saveUserPrefs } from '@/lib/userPrefs';
-import { isLiveUpdateAllowed } from '@/lib/liveRefresh';
+import { getLayerPollingMs, isLiveUpdateAllowed } from '@/lib/liveRefresh';
 import { fetchAirQualityData } from '@/services/airQualityService';
 import { fetchAuroraForecast } from '@/services/auroraService';
 import { fetchConnectivityData } from '@/services/connectivityService';
@@ -168,6 +168,8 @@ export default function GlobeDashboard() {
   const openWebcam = useGlobeStore((s) => s.openWebcam);
   const flyTo = useGlobeStore((s) => s.flyTo);
   const livePaused = useGlobeStore((s) => s.livePaused);
+  const refreshRate = useGlobeStore((s) => s.refreshRate);
+  const manualRefreshTick = useGlobeStore((s) => s.manualRefreshTick);
   const markLiveSync = useGlobeStore((s) => s.markLiveSync);
 
   // Snapshot the initial query string during render — before the debounced URL
@@ -360,14 +362,15 @@ export default function GlobeDashboard() {
       saveUserPrefs({
         layers,
         projectionMode,
-        isLiveUpdates: isLiveUpdates && !livePaused,
+        isLiveUpdates: !livePaused,
+        refreshRate,
         leftPanelOpen,
         layerDensity,
         camera,
       });
     }, 350);
     return () => clearTimeout(timer);
-  }, [prefsHydrated, modeChecked, showModePicker, layers, projectionMode, isLiveUpdates, livePaused, leftPanelOpen, layerDensity, camera]);
+  }, [prefsHydrated, modeChecked, showModePicker, layers, projectionMode, livePaused, refreshRate, leftPanelOpen, layerDensity, camera]);
 
   // Keep URL query params synced with mode, year, camera + active layers + Deep-Link v2
   useEffect(() => {
@@ -434,12 +437,12 @@ export default function GlobeDashboard() {
     void load();
     const timer = setInterval(() => {
       if (isLiveUpdateAllowed(document.visibilityState === 'hidden', false)) void load();
-    }, 60_000);
+    }, getLayerPollingMs('medium', refreshRate));
     return () => {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [layers.earthquakes, earthquakeFeed, livePaused, visibleTick, setSourceStatus, markLiveSync]);
+  }, [layers.earthquakes, earthquakeFeed, livePaused, refreshRate, manualRefreshTick, visibleTick, setSourceStatus, markLiveSync]);
 
   // 2) NASA EONET Natural Disasters (90s medium tier, gated by layer, rolling window 80)
   useEffect(() => {
@@ -460,12 +463,12 @@ export default function GlobeDashboard() {
     void load();
     const timer = setInterval(() => {
       if (isLiveUpdateAllowed(document.visibilityState === 'hidden', false)) void load();
-    }, 90_000);
+    }, getLayerPollingMs('medium', refreshRate));
     return () => {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [layers.eonet, livePaused, visibleTick, setSourceStatus, markLiveSync]);
+  }, [layers.eonet, livePaused, refreshRate, manualRefreshTick, visibleTick, setSourceStatus, markLiveSync]);
 
   // 3) Global Forest Watch Hotspots (15m slow tier, gated by layer)
   useEffect(() => {
@@ -512,12 +515,12 @@ export default function GlobeDashboard() {
     void load();
     const timer = setInterval(() => {
       if (isLiveUpdateAllowed(document.visibilityState === 'hidden', false)) void load();
-    }, 120_000);
+    }, getLayerPollingMs('low', refreshRate));
     return () => {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [layers.airQuality, livePaused, visibleTick, setSourceStatus, markLiveSync]);
+  }, [layers.airQuality, livePaused, refreshRate, manualRefreshTick, visibleTick, setSourceStatus, markLiveSync]);
 
   // 5) Electricity Carbon Intensity (15m, gated by layer)
   useEffect(() => {
@@ -657,12 +660,12 @@ export default function GlobeDashboard() {
     void load();
     const timer = setInterval(() => {
       if (isLiveUpdateAllowed(document.visibilityState === 'hidden', false)) void load();
-    }, 10_000);
+    }, getLayerPollingMs('high', refreshRate));
     return () => {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [layers.maritime, livePaused, visibleTick, setSourceStatus, markLiveSync]);
+  }, [layers.maritime, livePaused, refreshRate, manualRefreshTick, visibleTick, setSourceStatus, markLiveSync]);
 
   // 10) ISS & Multi-Satellite Orbits (5m slow tier, gated by layer)
   useEffect(() => {
@@ -684,12 +687,12 @@ export default function GlobeDashboard() {
     void load();
     const timer = setInterval(() => {
       if (isLiveUpdateAllowed(document.visibilityState === 'hidden', false)) void load();
-    }, 5 * 60_000);
+    }, getLayerPollingMs('high', refreshRate));
     return () => {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [layers.iss, livePaused, visibleTick, setSourceStatus, markLiveSync]);
+  }, [layers.iss, livePaused, refreshRate, manualRefreshTick, visibleTick, setSourceStatus, markLiveSync]);
 
   // 11) Submarine Fiber Optic Cables (10m slow tier, gated by layer)
   useEffect(() => {
@@ -762,12 +765,12 @@ export default function GlobeDashboard() {
     void load();
     const timer = setInterval(() => {
       if (isLiveUpdateAllowed(document.visibilityState === 'hidden', false)) void load();
-    }, 120_000);
+    }, getLayerPollingMs('low', refreshRate));
     return () => {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [layers.news, livePaused, visibleTick, setSourceStatus, markLiveSync]);
+  }, [layers.news, livePaused, refreshRate, manualRefreshTick, visibleTick, setSourceStatus, markLiveSync]);
 
   // 15) Live Cameras + Server OWM availability check (no client API keys)
   useEffect(() => {
@@ -779,18 +782,25 @@ export default function GlobeDashboard() {
   useEffect(() => {
     if (!layers.webcams || livePaused) return;
     let cancelled = false;
-    fetchCameras()
-      .then((res) => {
-        if (!cancelled && res.items.length > 0) {
-          setCameras(res.items);
-          markLiveSync();
-        }
-      })
-      .catch(() => {});
+    const load = () => {
+      fetchCameras()
+        .then((res) => {
+          if (!cancelled && res.items.length > 0) {
+            setCameras(res.items);
+            markLiveSync();
+          }
+        })
+        .catch(() => {});
+    };
+    load();
+    const timer = setInterval(() => {
+      if (isLiveUpdateAllowed(document.visibilityState === 'hidden', false)) load();
+    }, getLayerPollingMs('medium', refreshRate));
     return () => {
       cancelled = true;
+      clearInterval(timer);
     };
-  }, [layers.webcams, livePaused, visibleTick, markLiveSync]);
+  }, [layers.webcams, livePaused, refreshRate, manualRefreshTick, visibleTick, markLiveSync]);
 
   // 16) Global 4.5G/5G Connectivity & Speed (Cloudflare Radar + local reference, 5m slow tier)
   useEffect(() => {

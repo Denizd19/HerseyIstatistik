@@ -2,13 +2,17 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Globe2, Map as MapIcon, Plane, Search, Sparkles } from 'lucide-react';
+import { Globe2, Map as MapIcon, Plane, RefreshCw, Search, Sparkles } from 'lucide-react';
 import { PROJECTION_PREF_KEY } from './LandingModePicker';
 import {
   deterministicDemographyEngine,
   type DemographyAnchor,
 } from '@/services/demographyCounterService';
-import { formatSyncAge } from '@/lib/liveRefresh';
+import {
+  formatSyncAge,
+  REFRESH_RATE_LABELS,
+  type RefreshRatePreset,
+} from '@/lib/liveRefresh';
 import type { StreamConnectionStatus, StreamTransport } from '@/services/flightService';
 import type { AuroraForecast } from '@/services/types';
 import { useGlobeStore } from '@/store/useGlobeStore';
@@ -66,6 +70,9 @@ export default function TopHudBar({
   const livePaused = useGlobeStore((s) => s.livePaused);
   const lastSyncAt = useGlobeStore((s) => s.lastSyncAt);
   const toggleLivePaused = useGlobeStore((s) => s.toggleLivePaused);
+  const refreshRate = useGlobeStore((s) => s.refreshRate);
+  const setRefreshRate = useGlobeStore((s) => s.setRefreshRate);
+  const triggerManualRefresh = useGlobeStore((s) => s.triggerManualRefresh);
   const [syncNow, setSyncNow] = useState(() => Date.now());
 
   // Re-render the "son senkron" age label every 5s without touching other UI
@@ -184,10 +191,32 @@ export default function TopHudBar({
                   className="pointer-events-auto inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-1.5 py-px font-mono text-[9px] font-semibold text-emerald-300 transition hover:bg-emerald-500/25"
                 >
                   <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
-                  CANLI · {formatSyncAge(Math.max(0, (syncNow - lastSyncAt) / 1000))}
+                  LIVE · {formatSyncAge(Math.max(0, (syncNow - lastSyncAt) / 1000))}
                 </button>
               );
             })()}
+            <button
+              type="button"
+              onClick={triggerManualRefresh}
+              title="Açık katmanları şimdi yenile"
+              aria-label="Şimdi yenile"
+              className="pointer-events-auto inline-flex items-center gap-0.5 rounded-md border border-white/10 bg-white/[0.04] px-1 py-px text-[9px] text-slate-300 hover:border-cyan-400/45 hover:text-cyan-200"
+            >
+              <RefreshCw className="h-2.5 w-2.5" />
+            </button>
+            <select
+              value={refreshRate}
+              onChange={(e) => setRefreshRate(e.target.value as RefreshRatePreset)}
+              aria-label="Yenileme sıklığı"
+              title="Yenileme sıklığı (Hızlı / Normal / Ekonomik)"
+              className="pointer-events-auto rounded-md border border-white/10 bg-slate-900/90 px-1 py-px font-mono text-[9px] text-slate-300 focus:border-cyan-400/50 focus:outline-none"
+            >
+              {(Object.keys(REFRESH_RATE_LABELS) as RefreshRatePreset[]).map((preset) => (
+                <option key={preset} value={preset}>
+                  {REFRESH_RATE_LABELS[preset]}
+                </option>
+              ))}
+            </select>
           </div>
         </div>
       </div>

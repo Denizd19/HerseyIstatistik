@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { type RefreshRatePreset } from '@/lib/liveRefresh';
 import { readFiniteNumberParam } from '@/lib/urlParams';
 import { clearUserPrefs, type PersistedUserPrefs } from '@/lib/userPrefs';
 import type {
@@ -75,6 +76,8 @@ export interface GlobeStoreState {
   activeWebcam: LiveWebcamItem | null;
   sourceStatus: Record<TrackedSourceKey, LayerSourceMode>;
   livePaused: boolean;
+  refreshRate: RefreshRatePreset;
+  manualRefreshTick: number;
   lastSyncAt: number;
   toggleLayer: (id: LayerId) => void;
   setLayerEnabled: (id: LayerId, enabled: boolean) => void;
@@ -110,6 +113,8 @@ export interface GlobeStoreState {
   closeWebcam: () => void;
   setLivePaused: (paused: boolean) => void;
   toggleLivePaused: () => void;
+  setRefreshRate: (rate: RefreshRatePreset) => void;
+  triggerManualRefresh: () => void;
   markLiveSync: () => void;
   setSourceStatus: (key: TrackedSourceKey, mode: LayerSourceMode) => void;
   hydrateFromUrlParams: (params: URLSearchParams) => void;
@@ -185,6 +190,8 @@ export const useGlobeStore = create<GlobeStoreState>((set) => ({
   activeDrawerTab: 'overview',
   activeWebcam: null,
   livePaused: false,
+  refreshRate: 'normal',
+  manualRefreshTick: 0,
   lastSyncAt: Date.now(),
   sourceStatus: {
     earthquakes: 'cache',
@@ -236,7 +243,11 @@ export const useGlobeStore = create<GlobeStoreState>((set) => ({
   toggleAutoRotate: () => set((state) => ({ autoRotate: !state.autoRotate })),
   stopAutoRotateOnInteract: () =>
     set((state) => (state.autoRotate ? { autoRotate: false } : state)),
-  toggleLiveUpdates: () => set((state) => ({ isLiveUpdates: !state.isLiveUpdates })),
+  toggleLiveUpdates: () =>
+    set((state) => ({
+      isLiveUpdates: !state.isLiveUpdates,
+      livePaused: state.isLiveUpdates,
+    })),
   setLeftPanelOpen: (leftPanelOpen) => set({ leftPanelOpen }),
   setPrefsHydrated: (prefsHydrated) => set({ prefsHydrated }),
   hydrateFromUserPrefs: (prefs) =>
@@ -252,6 +263,8 @@ export const useGlobeStore = create<GlobeStoreState>((set) => ({
         layers: mergedLayers,
         projectionMode: prefs.projectionMode,
         isLiveUpdates: prefs.isLiveUpdates,
+        livePaused: !prefs.isLiveUpdates,
+        refreshRate: prefs.refreshRate ?? 'normal',
         leftPanelOpen: prefs.leftPanelOpen,
         layerDensity: prefs.layerDensity,
         camera: prefs.camera ?? state.camera,
@@ -263,6 +276,8 @@ export const useGlobeStore = create<GlobeStoreState>((set) => ({
       layers: { ...DEFAULT_LAYERS },
       projectionMode: '3d',
       isLiveUpdates: true,
+      livePaused: false,
+      refreshRate: 'normal',
       leftPanelOpen: false,
       layerDensity: 0.8,
       camera: DEFAULT_CAMERA,
@@ -303,8 +318,16 @@ export const useGlobeStore = create<GlobeStoreState>((set) => ({
       selectedEntity:
         state.selectedEntity?.type === 'webcam' ? null : state.selectedEntity,
     })),
-  setLivePaused: (paused) => set({ livePaused: paused }),
-  toggleLivePaused: () => set((state) => ({ livePaused: !state.livePaused })),
+  setLivePaused: (paused) =>
+    set({ livePaused: paused, isLiveUpdates: !paused }),
+  toggleLivePaused: () =>
+    set((state) => ({
+      livePaused: !state.livePaused,
+      isLiveUpdates: state.livePaused,
+    })),
+  setRefreshRate: (refreshRate) => set({ refreshRate }),
+  triggerManualRefresh: () =>
+    set((state) => ({ manualRefreshTick: state.manualRefreshTick + 1 })),
   markLiveSync: () => set({ lastSyncAt: Date.now() }),
 
   setSourceStatus: (key, mode) =>

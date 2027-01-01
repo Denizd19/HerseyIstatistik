@@ -1,3 +1,4 @@
+import type { RefreshRatePreset } from '@/lib/liveRefresh';
 import type { CameraState, LayerId, ProjectionMode } from '@/services/types';
 
 export const USER_PREFS_STORAGE_KEY = 'globe3d:prefs:v1';
@@ -7,6 +8,7 @@ export interface PersistedUserPrefs {
   layers: Partial<Record<LayerId, boolean>>;
   projectionMode: ProjectionMode;
   isLiveUpdates: boolean;
+  refreshRate: RefreshRatePreset;
   leftPanelOpen: boolean;
   layerDensity: number;
   camera?: CameraState;
@@ -43,6 +45,10 @@ export function loadUserPrefs(storage: StorageLike | null = getDefaultStorage())
 
     const projectionMode: ProjectionMode = parsed.projectionMode === '2d' ? '2d' : '3d';
     const isLiveUpdates = typeof parsed.isLiveUpdates === 'boolean' ? parsed.isLiveUpdates : true;
+    const refreshRate: RefreshRatePreset =
+      parsed.refreshRate === 'fast' || parsed.refreshRate === 'eco'
+        ? parsed.refreshRate
+        : 'normal';
     const leftPanelOpen = typeof parsed.leftPanelOpen === 'boolean' ? parsed.leftPanelOpen : false;
     const layerDensity =
       typeof parsed.layerDensity === 'number' && Number.isFinite(parsed.layerDensity)
@@ -71,6 +77,7 @@ export function loadUserPrefs(storage: StorageLike | null = getDefaultStorage())
       layers: parsed.layers,
       projectionMode,
       isLiveUpdates,
+      refreshRate,
       leftPanelOpen,
       layerDensity,
       camera,
