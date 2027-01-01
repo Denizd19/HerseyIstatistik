@@ -22,6 +22,8 @@ import {
 } from '@/lib/cityCatalog';
 import { classifyFlightCallsign, FLIGHT_CATEGORY_META } from '@/lib/flightClassifier';
 import { splitCoordinatesAtAntimeridian } from '@/lib/geoMath';
+import { computeVisibleRadarTiles } from '@/lib/radarUtils';
+import { buildRadarProxyTileUrl } from '@/services/weather/rainViewerService';
 import type {
   AirQualityPoint,
   CityInfo,
@@ -42,6 +44,7 @@ import type {
 } from '@/services/types';
 import { useEpidemicStore } from '@/store/useEpidemicStore';
 import { useGlobeStore } from '@/store/useGlobeStore';
+import { useWeatherStore } from '@/store/useWeatherStore';
 
 interface MercatorMap2DProps {
   countries: CountryMacroStat[];
@@ -129,6 +132,12 @@ export default function MercatorMap2D({
   const epidemicEnabled = useEpidemicStore((s) => s.isEnabled);
   const selectedDisease = useEpidemicStore((s) => s.selectedDisease);
   const setSelectedEpidemicIso = useEpidemicStore((s) => s.setSelectedCountryIso);
+
+  const rainRadarEnabled = useWeatherStore((s) => s.layers.rainRadar);
+  const radarFrames = useWeatherStore((s) => s.radarFrames);
+  const radarFrameIndex = useWeatherStore((s) => s.radarFrameIndex);
+  const radarStatus = useWeatherStore((s) => s.radarStatus);
+  const weatherOpacity = useWeatherStore((s) => s.opacity);
 
   const [view, setView] = useState<ViewTransform>(DEFAULT_VIEW);
   const svgRef = useRef<SVGSVGElement | null>(null);
@@ -359,6 +368,50 @@ export default function MercatorMap2D({
 
   const earthquakeCap = Math.max(10, Math.round(120 * layerDensity));
 
+  const activeRadarFrame =
+    rainRadarEnabled && radarStatus !== 'UNAVAILABLE'
+      ? radarFrames[radarFrameIndex] ?? null
+      : null;
+
+  const visibleRadar = useMemo(() => {
+    if (!activeRadarFrame) return { tileZ: 2, tiles: [] };
+    return computeVisibleRadarTiles(
+      view,
+      WIDTH,
+      HEIGHT,
+      (ll) => projection(ll),
+      (xy) => projection.invert?.(xy) ?? null
+    );
+  }, [activeRadarFrame, view, projection]);
+
+  // Preload next frame's visible radar tiles for flicker-free 2D playback
+  useEffect(() => {
+    if (!rainRadarEnabled || radarFrames.length <= 1 || visibleRadar.tiles.length === 0) return;
+    const nextFrame = radarFrames[(radarFrameIndex + 1) % radarFrames.length];
+    if (!nextFrame) return;
+    const preloads = visibleRadar.tiles.slice(0, 24).map((t) => {
+      const img = new Image();
+      img.src = buildRadarProxyTileUrl(nextFrame.path, t.z, t.x, t.y);
+      return img;
+    });
+    return () => {
+      preloads.forEach((img) => {
+        img.src = '';
+      });
+    };
+  }, [rainRadarEnabled, radarFrames, radarFrameIndex, visibleRadar.tiles]);
+
+  // Double-buffered frame path retention so 2D tiles never flash blank between frames
+  const [prevRadarPath, setPrevRadarPath] = useState<string | null>(null);
+  const lastRadarPathRef = useRef<string | null>(null);
+  useEffect(() => {
+    const nextPath = activeRadarFrame?.path ?? null;
+    if (lastRadarPathRef.current && lastRadarPathRef.current !== nextPath) {
+      setPrevRadarPath(lastRadarPathRef.current);
+    }
+    lastRadarPathRef.current = nextPath;
+  }, [activeRadarFrame?.path]);
+
   return (
     <div className="fixed inset-0 flex items-center justify-center bg-[#030712] px-4 pt-16 pb-20">
       <div className="relative h-full w-full max-w-[1440px] overflow-hidden rounded-2xl border border-white/10 bg-[#050b17] shadow-2xl">
@@ -465,6 +518,44 @@ export default function MercatorMap2D({
                 </path>
               );
             })}
+
+            {/* RainViewer Precipitation Radar Tiles (maxNativeZoom=7, smooth bilinear overzoom to z=10+) */}
+            {activeRadarFrame && visibleRadar.tiles.length > 0 && (
+              <g
+                opacity={weatherOpacity}
+                data-radar-layer="rainviewer-2d"
+                data-radar-zoom={visibleRadar.tileZ}
+                style={{ pointerEvents: 'none' }}
+              >
+                {prevRadarPath &&
+                  prevRadarPath !== activeRadarFrame.path &&
+                  visibleRadar.tiles.map((t) => (
+                    <image
+                      key={`prev-${t.key}`}
+                      href={buildRadarProxyTileUrl(prevRadarPath, t.z, t.x, t.y)}
+                      x={t.svgX}
+                      y={t.svgY}
+                      width={t.svgW}
+                      height={t.svgH}
+                      preserveAspectRatio="none"
+                      opacity={0.35}
+                      style={{ imageRendering: 'auto', pointerEvents: 'none' }}
+                    />
+                  ))}
+                {visibleRadar.tiles.map((t) => (
+                  <image
+                    key={`cur-${t.key}`}
+                    href={buildRadarProxyTileUrl(activeRadarFrame.path, t.z, t.x, t.y)}
+                    x={t.svgX}
+                    y={t.svgY}
+                    width={t.svgW}
+                    height={t.svgH}
+                    preserveAspectRatio="none"
+                    style={{ imageRendering: 'auto', pointerEvents: 'none' }}
+                  />
+                ))}
+              </g>
+            )}
 
             {/* Submarine Cables (antimeridyen kırıklarında bölünmüş parçalar) */}
             {layers.submarineCables &&

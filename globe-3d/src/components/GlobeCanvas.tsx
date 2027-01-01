@@ -62,8 +62,7 @@ import { escapeHtml } from '@/lib/html';
 import { buildOwmTileUrl } from '@/services/weather/owmService';
 import { fetchPointWeather } from '@/services/weather/pointWeatherService';
 import {
-  buildRainViewerTileUrl,
-  fetchRainViewerMetadata,
+  buildRadarProxyTileUrl,
 } from '@/services/weather/rainViewerService';
 import { getSatelliteCloudImageUrl } from '@/services/weather/satelliteCloudsService';
 import {
@@ -187,15 +186,12 @@ export default function GlobeCanvas({
 
   const weatherLayers = useWeatherStore((s) => s.layers);
   const weatherOpacity = useWeatherStore((s) => s.opacity);
-  const radarHost = useWeatherStore((s) => s.radarHost);
   const radarFrames = useWeatherStore((s) => s.radarFrames);
   const radarFrameIndex = useWeatherStore((s) => s.radarFrameIndex);
-  const isRadarPlaying = useWeatherStore((s) => s.isRadarPlaying);
+  const radarStatus = useWeatherStore((s) => s.radarStatus);
   const cloudSource = useWeatherStore((s) => s.cloudSource);
   const tempMetric = useWeatherStore((s) => s.tempMetric);
   const owmAvailable = useWeatherStore((s) => s.owmAvailable);
-  const setRadarMeta = useWeatherStore((s) => s.setRadarMeta);
-  const stepRadarFrame = useWeatherStore((s) => s.stepRadarFrame);
   const setWeatherSourceStatus = useWeatherStore((s) => s.setWeatherSourceStatus);
 
   const layers = useGlobeStore((s) => s.layers);
@@ -496,41 +492,11 @@ export default function GlobeCanvas({
     };
   }, [weatherLayers.windParticles, weatherLayers.temperature, setWeatherSourceStatus]);
 
-  // 1) Weather Layer: RainViewer Radar metadata (10-min refresh, ONLY while enabled)
-  useEffect(() => {
-    if (!weatherLayers.rainRadar) {
-      if (rainMeshRef.current) rainMeshRef.current.visible = false;
-      return;
-    }
-    let cancelled = false;
-    const loadMeta = async () => {
-      try {
-        const meta = await fetchRainViewerMetadata();
-        if (!cancelled) setRadarMeta(meta.host, meta.past, meta.source);
-      } catch {
-        if (!cancelled) setWeatherSourceStatus('rainRadar', 'fallback');
-      }
-    };
-    void loadMeta();
-    const timer = setInterval(loadMeta, 10 * 60_000);
-    return () => {
-      cancelled = true;
-      clearInterval(timer);
-    };
-  }, [weatherLayers.rainRadar, setRadarMeta, setWeatherSourceStatus]);
-
-  // RainViewer animated playback timer (stops completely when paused or layer disabled)
-  useEffect(() => {
-    if (!weatherLayers.rainRadar || !isRadarPlaying || radarFrames.length <= 1) return;
-    const timer = setInterval(stepRadarFrame, 950);
-    return () => clearInterval(timer);
-  }, [weatherLayers.rainRadar, isRadarPlaying, radarFrames.length, stepRadarFrame]);
-
-  // RainViewer texture staging + next-frame preload (prevents flicker between frames)
+  // 1) Weather Layer: RainViewer Radar double-buffered texture swap (metadata & playback live in GlobeDashboard)
   useEffect(() => {
     const mesh = rainMeshRef.current;
     if (!globeReady || !mesh) return;
-    if (!weatherLayers.rainRadar) {
+    if (!weatherLayers.rainRadar || radarStatus === 'UNAVAILABLE' || radarFrames.length === 0) {
       mesh.visible = false;
       return;
     }
@@ -544,20 +510,34 @@ export default function GlobeCanvas({
     const loadFrameTex = async (framePath: string): Promise<THREE.CanvasTexture | null> => {
       const hit = cache.get(framePath);
       if (hit) return hit;
+      // Route via same-origin `/api/radar/tile` proxy (CORS-free, cached, z=2 -> 1024x512 seamless equirect)
       const built = await buildMercatorTilesToEquirectTexture(
-        (z, x, y) => buildRainViewerTileUrl(radarHost, framePath, z, x, y),
+        (z, x, y) => buildRadarProxyTileUrl(framePath, z, x, y),
         2,
         1024,
         512
       );
       if (!built) return null;
+      // Keep cache bounded to 16 frames (evict oldest unused texture)
+      if (cache.size >= 16) {
+        const oldestKey = cache.keys().next().value;
+        if (oldestKey && oldestKey !== framePath) {
+          const oldestTex = cache.get(oldestKey);
+          if (oldestTex && rainMeshRef.current?.material.map !== oldestTex) {
+            oldestTex.dispose();
+            cache.delete(oldestKey);
+          }
+        }
+      }
       cache.set(framePath, built.texture);
       return built.texture;
     };
 
+    // Double-buffering: keep previous frame visible until the new CanvasTexture is fully decoded
     void loadFrameTex(frame.path).then((tex) => {
       if (cancelled || !tex || !rainMeshRef.current) return;
       rainMeshRef.current.material.map = tex;
+      rainMeshRef.current.material.opacity = weatherOpacity;
       rainMeshRef.current.material.needsUpdate = true;
       rainMeshRef.current.visible = true;
 
@@ -573,7 +553,7 @@ export default function GlobeCanvas({
     return () => {
       cancelled = true;
     };
-  }, [globeReady, weatherLayers.rainRadar, radarHost, radarFrames, radarFrameIndex]);
+  }, [globeReady, weatherLayers.rainRadar, radarStatus, radarFrames, radarFrameIndex, weatherOpacity]);
 
   // 2) Weather Layer: Satellite Clouds (NASA GIBS / NOAA nowCOAST / Optional OWM)
   useEffect(() => {

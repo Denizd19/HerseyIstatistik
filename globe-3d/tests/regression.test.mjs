@@ -1104,3 +1104,87 @@ test('P7-3 refreshRate + livePaused sync & persistence in globe3d:prefs:v1', () 
   assert.equal(useGlobeStore.getState().livePaused, false);
   assert.equal(useGlobeStore.getState().isLiveUpdates, true);
 });
+
+// ---------- P8: Rain Radar Proxy, SSRF Guard, Overzoom (z<=7), and 2D Tile Math ----------
+import {
+  clampRadarTileCoords,
+  computeVisibleRadarTiles,
+  isValidRainViewerPath,
+  RAINVIEWER_MAX_ZOOM,
+  TRANSPARENT_1X1_PNG_BYTES,
+} from '../src/lib/radarUtils.ts';
+import { GET as radarTileGET } from '../src/app/api/radar/tile/route.ts';
+import { geoMercator } from 'd3-geo';
+
+test('P8-1 isValidRainViewerPath enforces strict SSRF allowlist', () => {
+  assert.equal(isValidRainViewerPath('/v2/radar/1700000000'), true);
+  assert.equal(isValidRainViewerPath('/v2/radar/1767225600_0'), true);
+  assert.equal(isValidRainViewerPath('https://evil.example/v2/radar/1700000000'), false);
+  assert.equal(isValidRainViewerPath('/v2/radar/1700000000/../../etc/passwd'), false);
+  assert.equal(isValidRainViewerPath('/v2/satellite/1700000000'), false);
+  assert.equal(isValidRainViewerPath(''), false);
+});
+
+test('P8-2 clampRadarTileCoords maps z>7 to exact z=7 parent tile for overzoom', () => {
+  const z10 = clampRadarTileCoords(10, 600, 384);
+  assert.ok(z10);
+  assert.equal(z10.z, RAINVIEWER_MAX_ZOOM);
+  assert.equal(z10.x, Math.floor(600 / 8));
+  assert.equal(z10.y, Math.floor(384 / 8));
+  assert.equal(z10.overzoomFactor, 8);
+
+  // Antimeridian X wrap
+  const wrapped = clampRadarTileCoords(2, -1, 1);
+  assert.ok(wrapped);
+  assert.equal(wrapped.x, 3);
+  assert.equal(wrapped.y, 1);
+
+  // Out-of-range Y or NaN rejected
+  assert.equal(clampRadarTileCoords(2, 1, 99), null);
+  assert.equal(clampRadarTileCoords(Number.NaN, 1, 1), null);
+});
+
+test('P8-3 computeVisibleRadarTiles keeps tiles visible from z=2 through z=10+ overzoom', () => {
+  const proj = geoMercator().scale(178).translate([600, 620 / 1.62]);
+  const lowZoom = computeVisibleRadarTiles(
+    { k: 1, x: 0, y: 0 },
+    1200,
+    620,
+    (ll) => proj(ll),
+    (xy) => proj.invert(xy)
+  );
+  assert.equal(lowZoom.tileZ, 2);
+  assert.ok(lowZoom.tiles.length > 0);
+
+  // High zoom (k=12 -> beyond native z=7) must clamp tileZ to 7 and still return tiles
+  const highZoom = computeVisibleRadarTiles(
+    { k: 12, x: -6500, y: -2500 },
+    1200,
+    620,
+    (ll) => proj(ll),
+    (xy) => proj.invert(xy)
+  );
+  assert.ok(highZoom.tileZ <= RAINVIEWER_MAX_ZOOM);
+  assert.ok(highZoom.tiles.length > 0, '2D radar tiles must remain visible at high zoom');
+});
+
+test('P8-4 /api/radar/tile blocks SSRF (400) and returns transparent 1x1 PNG on upstream failure', async () => {
+  const badRes = await radarTileGET(
+    new Request('http://localhost/api/radar/tile?path=https://evil.com/a&z=2&x=1&y=1')
+  );
+  assert.equal(badRes.status, 400);
+
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(null, { status: 404 });
+  try {
+    const res = await radarTileGET(
+      new Request('http://localhost/api/radar/tile?path=/v2/radar/1700000000&z=9&x=300&y=192')
+    );
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('content-type'), 'image/png');
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    assert.equal(bytes.byteLength, TRANSPARENT_1X1_PNG_BYTES.byteLength);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});

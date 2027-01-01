@@ -59,15 +59,18 @@ export async function buildMercatorTilesToEquirectTexture(
   outCanvas.height = outHeight;
   const oCtx = outCanvas.getContext('2d');
   if (!oCtx) return null;
+  oCtx.imageSmoothingEnabled = true;
+  oCtx.imageSmoothingQuality = 'high';
 
   // Remap each equirectangular latitude row to its exact Web Mercator y coordinate
+  // (EPSG:3857 -> EPSG:4326) so rain bands align seamlessly without polar drift.
   const maxMercLat = 85.05112878;
   for (let row = 0; row < outHeight; row++) {
     const lat = 90 - ((row + 0.5) / outHeight) * 180;
     if (Math.abs(lat) > maxMercLat) continue;
     const latRad = (lat * Math.PI) / 180;
     const mercYNorm = (1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2;
-    const srcY = Math.max(0, Math.min(mercSize - 1, Math.floor(mercYNorm * mercSize)));
+    const srcY = Math.max(0, Math.min(mercSize - 1, mercYNorm * (mercSize - 1)));
     oCtx.drawImage(mercCanvas, 0, srcY, mercSize, 1, 0, row, outWidth, 1);
   }
 
@@ -75,6 +78,9 @@ export async function buildMercatorTilesToEquirectTexture(
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.ClampToEdgeWrapping;
+  texture.minFilter = THREE.LinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.generateMipmaps = false;
   texture.needsUpdate = true;
   return { texture, loadedCount };
 }
@@ -234,15 +240,19 @@ export function createWeatherOverlaySphere(
   radiusScale: number,
   opacity: number
 ): THREE.Mesh<THREE.SphereGeometry, THREE.MeshBasicMaterial> {
-  const geo = new THREE.SphereGeometry(globeRadius * radiusScale, 64, 48);
+  const geo = new THREE.SphereGeometry(globeRadius * radiusScale, 72, 54);
   const mat = new THREE.MeshBasicMaterial({
     transparent: true,
     opacity,
     depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
     side: THREE.FrontSide,
   });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.rotation.y = -Math.PI / 2;
+  mesh.renderOrder = 3;
   mesh.visible = false;
   return mesh;
 }

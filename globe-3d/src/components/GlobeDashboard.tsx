@@ -12,6 +12,7 @@ import LeftLayerPanel from './LeftLayerPanel';
 import MercatorMap2D from './MercatorMap2D';
 import OperationsHubPanel from './OperationsHubPanel';
 import PriorityAlertFeed from './PriorityAlertFeed';
+import RadarTimelineBar from './RadarTimelineBar';
 import RightDetailDrawer from './RightDetailDrawer';
 import TopHudBar, { type TopWorkspaceTab } from './TopHudBar';
 import WeatherLegend from './WeatherLegend';
@@ -50,6 +51,10 @@ import { fetchSatellites } from '@/services/satelliteService';
 import { fetchSubmarineCables } from '@/services/submarineCableService';
 import { fetchCameras, PUBLIC_WEBCAMS } from '@/services/webcamService';
 import { fetchOwmStatus } from '@/services/weather/owmService';
+import {
+  fetchRainViewerMetadata,
+  radarStatusToLayerSource,
+} from '@/services/weather/rainViewerService';
 import { useWeatherStore } from '@/store/useWeatherStore';
 import type {
   AirQualityPoint,
@@ -143,6 +148,13 @@ export default function GlobeDashboard() {
   const epidemicEnabled = useEpidemicStore((s) => s.isEnabled);
   const selectedDisease = useEpidemicStore((s) => s.selectedDisease);
   const setEpidemicSourceStatus = useEpidemicStore((s) => s.setSourceStatus);
+
+  const rainRadarEnabled = useWeatherStore((s) => s.layers.rainRadar);
+  const isRadarPlaying = useWeatherStore((s) => s.isRadarPlaying);
+  const radarFramesCount = useWeatherStore((s) => s.radarFrames.length);
+  const setRadarMeta = useWeatherStore((s) => s.setRadarMeta);
+  const stepRadarFrame = useWeatherStore((s) => s.stepRadarFrame);
+  const setWeatherSourceStatus = useWeatherStore((s) => s.setWeatherSourceStatus);
 
   const projectionMode = useGlobeStore((s) => s.projectionMode);
   const earthquakeFeed = useGlobeStore((s) => s.earthquakeFeed);
@@ -805,6 +817,56 @@ export default function GlobeDashboard() {
       .catch(() => {});
   }, []);
 
+  // 15b) Shared RainViewer Radar Metadata (lazy fetch ONLY when rainRadar is ON, 3-min SWR)
+  useEffect(() => {
+    if (!rainRadarEnabled) return;
+    let cancelled = false;
+    let activeAbort: AbortController | null = null;
+    const loadMeta = async () => {
+      activeAbort?.abort();
+      const ctrl = new AbortController();
+      activeAbort = ctrl;
+      try {
+        const meta = await fetchRainViewerMetadata(ctrl.signal);
+        if (!cancelled && !ctrl.signal.aborted) {
+          setRadarMeta(
+            meta.host,
+            meta.past,
+            radarStatusToLayerSource(meta.status),
+            meta.status,
+            meta.updatedAt
+          );
+          markLiveSync();
+        }
+      } catch {
+        if (!cancelled && !ctrl.signal.aborted) {
+          setRadarMeta('https://tilecache.rainviewer.com', [], 'fallback', 'UNAVAILABLE');
+          setWeatherSourceStatus('rainRadar', 'fallback');
+        }
+      }
+    };
+    void loadMeta();
+    const timer = setInterval(() => {
+      if (isLiveUpdateAllowed(document.visibilityState === 'hidden', livePaused)) {
+        void loadMeta();
+      }
+    }, 3 * 60_000);
+    return () => {
+      cancelled = true;
+      activeAbort?.abort();
+      clearInterval(timer);
+    };
+  }, [rainRadarEnabled, livePaused, manualRefreshTick, visibleTick, setRadarMeta, setWeatherSourceStatus, markLiveSync]);
+
+  // 15c) Shared RainViewer 2-hour playback timer (works in both 3D Globe and 2D Mercator)
+  useEffect(() => {
+    if (!rainRadarEnabled || !isRadarPlaying || radarFramesCount <= 1) return;
+    const timer = setInterval(() => {
+      if (document.visibilityState !== 'hidden') stepRadarFrame();
+    }, 950);
+    return () => clearInterval(timer);
+  }, [rainRadarEnabled, isRadarPlaying, radarFramesCount, stepRadarFrame]);
+
   useEffect(() => {
     if (!layers.webcams || livePaused) return;
     let cancelled = false;
@@ -972,6 +1034,7 @@ export default function GlobeDashboard() {
               aurora={aurora}
             />
           </div>
+          <RadarTimelineBar />
           <OperationsHubPanel
             open={hubOpen}
             onClose={() => setHubOpen(false)}

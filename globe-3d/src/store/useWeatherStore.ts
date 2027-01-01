@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import type { RadarMetaStatus } from '@/lib/radarUtils';
 import type { LayerSourceMode } from '@/services/types';
 
 export type WeatherLayerKey =
@@ -24,6 +25,8 @@ export interface WeatherStoreState {
   tempMetric: TemperatureMetricMode;
   radarHost: string;
   radarFrames: RainViewerFrame[];
+  radarStatus: RadarMetaStatus;
+  radarUpdatedAt: number | null;
   owmAvailable: boolean;
   sourceStatus: Record<WeatherLayerKey, LayerSourceMode>;
   toggleWeatherLayer: (key: WeatherLayerKey) => void;
@@ -35,7 +38,13 @@ export interface WeatherStoreState {
   setOpacity: (opacity: number) => void;
   setCloudSource: (source: CloudSatelliteSource) => void;
   setTempMetric: (metric: TemperatureMetricMode) => void;
-  setRadarMeta: (host: string, frames: RainViewerFrame[], source: LayerSourceMode) => void;
+  setRadarMeta: (
+    host: string,
+    frames: RainViewerFrame[],
+    source: LayerSourceMode,
+    status?: RadarMetaStatus,
+    updatedAt?: number
+  ) => void;
   setOwmAvailable: (available: boolean) => void;
   setWeatherSourceStatus: (key: WeatherLayerKey, mode: LayerSourceMode) => void;
 }
@@ -54,6 +63,8 @@ export const useWeatherStore = create<WeatherStoreState>((set) => ({
   tempMetric: 'temp',
   radarHost: 'https://tilecache.rainviewer.com',
   radarFrames: [],
+  radarStatus: 'CACHED',
+  radarUpdatedAt: null,
   owmAvailable: false,
   sourceStatus: {
     rainRadar: 'cache',
@@ -99,10 +110,18 @@ export const useWeatherStore = create<WeatherStoreState>((set) => ({
 
   setTempMetric: (tempMetric) => set({ tempMetric }),
 
-  setRadarMeta: (radarHost, radarFrames, source) =>
+  setRadarMeta: (radarHost, radarFrames, source, status, updatedAt) =>
     set((state) => ({
       radarHost,
       radarFrames,
+      radarStatus:
+        status ??
+        (radarFrames.length === 0
+          ? 'UNAVAILABLE'
+          : source === 'live'
+          ? 'LIVE'
+          : 'CACHED'),
+      radarUpdatedAt: updatedAt ?? Date.now(),
       radarFrameIndex:
         radarFrames.length > 0
           ? Math.min(

@@ -85,6 +85,7 @@ export default function WeatherControls() {
   const radarFrames = useWeatherStore((s) => s.radarFrames);
   const radarFrameIndex = useWeatherStore((s) => s.radarFrameIndex);
   const isRadarPlaying = useWeatherStore((s) => s.isRadarPlaying);
+  const radarStatus = useWeatherStore((s) => s.radarStatus);
   const opacity = useWeatherStore((s) => s.opacity);
   const cloudSource = useWeatherStore((s) => s.cloudSource);
   const tempMetric = useWeatherStore((s) => s.tempMetric);
@@ -206,8 +207,10 @@ export default function WeatherControls() {
                   </span>
                 </div>
                 <div className="text-[9px] text-slate-500">
-                  {radarFrames.length > 0
-                    ? `Kare ${radarFrameIndex + 1}/${radarFrames.length} • Kar ayrımı açık`
+                  {radarStatus === 'UNAVAILABLE'
+                    ? 'RainViewer geçici olarak erişilemiyor (UNAVAILABLE)'
+                    : radarFrames.length > 0
+                    ? `Kare ${radarFrameIndex + 1}/${radarFrames.length} • Son 2 saat gözlem`
                     : 'RainViewer kareleri yükleniyor...'}
                 </div>
               </div>
