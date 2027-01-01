@@ -89,16 +89,16 @@ function FlightEnrichedDetail({ flight }: { flight: FlightTrack }) {
   const catMeta = FLIGHT_CATEGORY_META[category];
 
   useEffect(() => {
-    let cancelled = false;
+    const ctrl = new AbortController();
     setEnrichment(null);
     setImgFailed(false);
-    fetchFlightEnrichment(flight.icao24 ?? flight.id, flight.callsign)
+    fetchFlightEnrichment(flight.icao24 ?? flight.id, flight.callsign, ctrl.signal)
       .then((res) => {
-        if (!cancelled && res) setEnrichment(res);
+        if (!ctrl.signal.aborted && res) setEnrichment(res);
       })
       .catch(() => {});
     return () => {
-      cancelled = true;
+      ctrl.abort();
     };
   }, [flight.id, flight.icao24, flight.callsign]);
 

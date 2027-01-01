@@ -45,12 +45,14 @@ export async function fetchFlightsRest(
 
 export async function fetchFlightEnrichment(
   icao24: string,
-  callsign: string
+  callsign: string,
+  signal?: AbortSignal
 ): Promise<FlightEnrichmentData | null> {
   try {
     const params = new URLSearchParams({ icao24, callsign });
     const res = await fetch(`/api/flights/enrich?${params.toString()}`, {
       cache: 'no-store',
+      signal,
     });
     if (!res.ok) return null;
     return (await res.json()) as FlightEnrichmentData;

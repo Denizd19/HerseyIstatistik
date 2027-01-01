@@ -6,8 +6,8 @@ export interface EonetResponse {
   items: EonetEvent[];
 }
 
-export async function fetchEonetEvents(): Promise<EonetResponse> {
-  const res = await fetch('/api/eonet', { cache: 'no-store' });
+export async function fetchEonetEvents(signal?: AbortSignal): Promise<EonetResponse> {
+  const res = await fetch('/api/eonet', { cache: 'no-store', signal });
   if (!res.ok) {
     throw new Error(`EONET API hatası: ${res.status}`);
   }

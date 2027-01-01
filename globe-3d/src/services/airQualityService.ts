@@ -6,8 +6,8 @@ export interface AirQualityResponse {
   items: AirQualityPoint[];
 }
 
-export async function fetchAirQualityData(): Promise<AirQualityResponse> {
-  const res = await fetch('/api/air-quality', { cache: 'no-store' });
+export async function fetchAirQualityData(signal?: AbortSignal): Promise<AirQualityResponse> {
+  const res = await fetch('/api/air-quality', { cache: 'no-store', signal });
   if (!res.ok) {
     throw new Error(`Hava Kalitesi API hatası: ${res.status}`);
   }

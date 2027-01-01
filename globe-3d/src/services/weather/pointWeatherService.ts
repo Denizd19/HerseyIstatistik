@@ -3,7 +3,8 @@ import type { PointWeatherData } from '@/services/types';
 export async function fetchPointWeather(
   lat: number,
   lng: number,
-  label?: string
+  label?: string,
+  signal?: AbortSignal
 ): Promise<PointWeatherData> {
   const params = new URLSearchParams({
     lat: lat.toFixed(3),
@@ -13,6 +14,7 @@ export async function fetchPointWeather(
 
   const res = await fetch(`/api/weather/point?${params.toString()}`, {
     cache: 'no-store',
+    signal,
   });
   if (!res.ok) throw new Error(`Noktasal hava durumu hatası: ${res.status}`);
   return (await res.json()) as PointWeatherData;

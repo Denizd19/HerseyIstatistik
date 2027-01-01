@@ -11,10 +11,12 @@ export interface EarthquakeResponse {
 }
 
 export async function fetchEarthquakes(
-  feed: EarthquakeFeed
+  feed: EarthquakeFeed,
+  signal?: AbortSignal
 ): Promise<EarthquakeResponse> {
   const res = await fetch(`/api/earthquakes?feed=${encodeURIComponent(feed)}`, {
     cache: 'no-store',
+    signal,
   });
   if (!res.ok) {
     throw new Error(`Deprem API hatası: ${res.status}`);

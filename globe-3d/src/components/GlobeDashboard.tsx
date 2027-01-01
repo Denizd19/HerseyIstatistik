@@ -417,21 +417,25 @@ export default function GlobeDashboard() {
     return () => clearInterval(timer);
   }, [isPlayingTimeline, selectedYear, setSelectedYear]);
 
-  // 1) USGS Earthquakes (60s, gated by layer, rolling window 250)
+  // 1) USGS Earthquakes (medium tier, gated by layer, rolling window 250, AbortController)
   useEffect(() => {
     if (!layers.earthquakes || livePaused) return;
     let cancelled = false;
+    let activeAbort: AbortController | null = null;
     const load = async () => {
+      activeAbort?.abort();
+      const ctrl = new AbortController();
+      activeAbort = ctrl;
       try {
-        const res = await fetchEarthquakes(earthquakeFeed);
-        if (!cancelled) {
+        const res = await fetchEarthquakes(earthquakeFeed, ctrl.signal);
+        if (!cancelled && !ctrl.signal.aborted) {
           setEarthquakes(res.items.slice(0, 250));
           setEarthquakeBbox(res.bbox ?? null);
           setSourceStatus('earthquakes', res.source);
           markLiveSync();
         }
       } catch {
-        if (!cancelled) setSourceStatus('earthquakes', 'fallback');
+        if (!cancelled && !ctrl.signal.aborted) setSourceStatus('earthquakes', 'fallback');
       }
     };
     void load();
@@ -440,24 +444,29 @@ export default function GlobeDashboard() {
     }, getLayerPollingMs('medium', refreshRate));
     return () => {
       cancelled = true;
+      activeAbort?.abort();
       clearInterval(timer);
     };
   }, [layers.earthquakes, earthquakeFeed, livePaused, refreshRate, manualRefreshTick, visibleTick, setSourceStatus, markLiveSync]);
 
-  // 2) NASA EONET Natural Disasters (90s medium tier, gated by layer, rolling window 80)
+  // 2) NASA EONET Natural Disasters (medium tier, gated by layer, rolling window 80, AbortController)
   useEffect(() => {
     if (!layers.eonet || livePaused) return;
     let cancelled = false;
+    let activeAbort: AbortController | null = null;
     const load = async () => {
+      activeAbort?.abort();
+      const ctrl = new AbortController();
+      activeAbort = ctrl;
       try {
-        const res = await fetchEonetEvents();
-        if (!cancelled) {
+        const res = await fetchEonetEvents(ctrl.signal);
+        if (!cancelled && !ctrl.signal.aborted) {
           setEonetEvents(res.items.slice(0, 80));
           setSourceStatus('eonet', res.source);
           markLiveSync();
         }
       } catch {
-        if (!cancelled) setSourceStatus('eonet', 'fallback');
+        if (!cancelled && !ctrl.signal.aborted) setSourceStatus('eonet', 'fallback');
       }
     };
     void load();
@@ -466,6 +475,7 @@ export default function GlobeDashboard() {
     }, getLayerPollingMs('medium', refreshRate));
     return () => {
       cancelled = true;
+      activeAbort?.abort();
       clearInterval(timer);
     };
   }, [layers.eonet, livePaused, refreshRate, manualRefreshTick, visibleTick, setSourceStatus, markLiveSync]);
@@ -496,20 +506,24 @@ export default function GlobeDashboard() {
     };
   }, [layers.forestWatch, livePaused, refreshRate, manualRefreshTick, visibleTick, setSourceStatus, markLiveSync]);
 
-  // 4) Open-Meteo Air Quality (120s medium tier, gated by layer)
+  // 4) Open-Meteo Air Quality (low tier, gated by layer, AbortController)
   useEffect(() => {
     if (!layers.airQuality || livePaused) return;
     let cancelled = false;
+    let activeAbort: AbortController | null = null;
     const load = async () => {
+      activeAbort?.abort();
+      const ctrl = new AbortController();
+      activeAbort = ctrl;
       try {
-        const res = await fetchAirQualityData();
-        if (!cancelled) {
+        const res = await fetchAirQualityData(ctrl.signal);
+        if (!cancelled && !ctrl.signal.aborted) {
           setAirQuality(res.items);
           setSourceStatus('airQuality', res.source);
           markLiveSync();
         }
       } catch {
-        if (!cancelled) setSourceStatus('airQuality', 'fallback');
+        if (!cancelled && !ctrl.signal.aborted) setSourceStatus('airQuality', 'fallback');
       }
     };
     void load();
@@ -518,6 +532,7 @@ export default function GlobeDashboard() {
     }, getLayerPollingMs('low', refreshRate));
     return () => {
       cancelled = true;
+      activeAbort?.abort();
       clearInterval(timer);
     };
   }, [layers.airQuality, livePaused, refreshRate, manualRefreshTick, visibleTick, setSourceStatus, markLiveSync]);
@@ -640,14 +655,18 @@ export default function GlobeDashboard() {
     };
   }, [layers.flights, camera.lat, camera.lng, camera.altitude]);
 
-  // 9) Maritime AIS Vessels & Ports (10s fast tier, gated by layer, rolling window 50)
+  // 9) Maritime AIS Vessels & Ports (high tier, gated by layer, rolling window 50, AbortController)
   useEffect(() => {
     if (!layers.maritime || livePaused) return;
     let cancelled = false;
+    let activeAbort: AbortController | null = null;
     const load = async () => {
+      activeAbort?.abort();
+      const ctrl = new AbortController();
+      activeAbort = ctrl;
       try {
-        const res = await fetchMaritimeData();
-        if (!cancelled) {
+        const res = await fetchMaritimeData(ctrl.signal);
+        if (!cancelled && !ctrl.signal.aborted) {
           setVessels(res.vessels.slice(0, 50));
           setPorts(res.ports);
           setVesselsAt(Date.now());
@@ -655,7 +674,7 @@ export default function GlobeDashboard() {
           markLiveSync();
         }
       } catch {
-        if (!cancelled) setSourceStatus('maritime', 'fallback');
+        if (!cancelled && !ctrl.signal.aborted) setSourceStatus('maritime', 'fallback');
       }
     };
     void load();
@@ -664,6 +683,7 @@ export default function GlobeDashboard() {
     }, getLayerPollingMs('high', refreshRate));
     return () => {
       cancelled = true;
+      activeAbort?.abort();
       clearInterval(timer);
     };
   }, [layers.maritime, livePaused, refreshRate, manualRefreshTick, visibleTick, setSourceStatus, markLiveSync]);
@@ -747,20 +767,24 @@ export default function GlobeDashboard() {
     };
   }, [layers.cyberThreats, livePaused, refreshRate, manualRefreshTick, visibleTick, setSourceStatus, markLiveSync]);
 
-  // 13) Geopolitical News (GDELT, 120s medium tier, gated by layer)
+  // 13) Geopolitical News (GDELT, low tier, gated by layer, AbortController)
   useEffect(() => {
     if (!layers.news || livePaused) return;
     let cancelled = false;
+    let activeAbort: AbortController | null = null;
     const load = async () => {
+      activeAbort?.abort();
+      const ctrl = new AbortController();
+      activeAbort = ctrl;
       try {
-        const res = await fetchGeopoliticalNews();
-        if (!cancelled) {
+        const res = await fetchGeopoliticalNews(ctrl.signal);
+        if (!cancelled && !ctrl.signal.aborted) {
           setNews(res.items);
           setSourceStatus('news', res.source);
           markLiveSync();
         }
       } catch {
-        if (!cancelled) setSourceStatus('news', 'fallback');
+        if (!cancelled && !ctrl.signal.aborted) setSourceStatus('news', 'fallback');
       }
     };
     void load();
@@ -769,6 +793,7 @@ export default function GlobeDashboard() {
     }, getLayerPollingMs('low', refreshRate));
     return () => {
       cancelled = true;
+      activeAbort?.abort();
       clearInterval(timer);
     };
   }, [layers.news, livePaused, refreshRate, manualRefreshTick, visibleTick, setSourceStatus, markLiveSync]);
