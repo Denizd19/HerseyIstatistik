@@ -1,5 +1,9 @@
 import type { AdsbProviderId } from '@/lib/adsbProviders';
-import { nextReconnectDelayMs } from '@/lib/liveRefresh';
+import {
+  applyEntityDiff,
+  nextReconnectDelayMs,
+  type EntityDiff,
+} from '@/lib/liveRefresh';
 import type { FlightEnrichmentData, FlightTrack, LayerSourceMode } from './types';
 
 const MAX_FLIGHTS = 10_500;
@@ -17,15 +21,18 @@ export interface FlightBatch {
   items: FlightTrack[];
 }
 
-export async function fetchFlightsRest(region?: {
-  lat: number;
-  lng: number;
-  dist?: number;
-}): Promise<FlightBatch> {
+export async function fetchFlightsRest(
+  region?: {
+    lat: number;
+    lng: number;
+    dist?: number;
+  },
+  signal?: AbortSignal
+): Promise<FlightBatch> {
   const url = region
     ? `/api/flights?lat=${region.lat.toFixed(2)}&lng=${region.lng.toFixed(2)}&dist=${region.dist ?? 250}`
     : '/api/flights';
-  const res = await fetch(url, { cache: 'no-store' });
+  const res = await fetch(url, { cache: 'no-store', signal });
   if (!res.ok) {
     throw new Error(`Uçuş API hatası: ${res.status}`);
   }
@@ -60,7 +67,8 @@ export async function fetchFlightEnrichment(
 export function subscribeToFlights(
   onBatch: (batch: FlightBatch) => void,
   onStatusChange?: (status: StreamConnectionStatus) => void,
-  onTransportChange?: (transport: StreamTransport) => void
+  onTransportChange?: (transport: StreamTransport) => void,
+  pollIntervalMs = 15_000
 ): () => void {
   let closed = false;
   let ws: WebSocket | null = null;
@@ -68,6 +76,8 @@ export function subscribeToFlights(
   let pollTimer: ReturnType<typeof setInterval> | null = null;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
   let sseRetryTimer: ReturnType<typeof setTimeout> | null = null;
+  let inFlightAbort: AbortController | null = null;
+  let currentItems: FlightTrack[] = [];
   let wsAttempt = 0;
   let sseAttempt = 0;
 
@@ -84,18 +94,23 @@ export function subscribeToFlights(
   const deliver = (payload: FlightBatch) => {
     if (closed) return;
     const items = (payload.items ?? []).slice(0, MAX_FLIGHTS);
+    currentItems = items;
     onBatch({ ...payload, items });
     emitStatus(payload.source === 'live' || payload.source === 'cache' ? 'live' : 'fallback');
   };
 
   const pollGlobal = async () => {
     if (closed) return;
+    inFlightAbort?.abort();
+    const ctrl = new AbortController();
+    inFlightAbort = ctrl;
     try {
-      const batch = await fetchFlightsRest();
+      const batch = await fetchFlightsRest(undefined, ctrl.signal);
+      if (closed || ctrl.signal.aborted) return;
       emitTransport('poll');
       deliver(batch);
     } catch {
-      emitStatus('reconnecting');
+      if (!closed && !ctrl.signal.aborted) emitStatus('reconnecting');
     }
   };
 
@@ -104,7 +119,7 @@ export function subscribeToFlights(
     void pollGlobal();
     pollTimer = setInterval(() => {
       if (document.visibilityState !== 'hidden') void pollGlobal();
-    }, 15_000);
+    }, Math.max(5_000, pollIntervalMs));
   };
 
   const connectSseOnce = () => {
@@ -127,6 +142,21 @@ export function subscribeToFlights(
           }
         } catch {
           // ignore malformed event
+        }
+      });
+      es.addEventListener('flights_diff', (evt) => {
+        sseAttempt = 0;
+        try {
+          const payload = JSON.parse(String((evt as MessageEvent).data)) as Omit<
+            FlightBatch,
+            'items'
+          > & { diff: EntityDiff<FlightTrack> };
+          if (payload.diff && currentItems.length > 0) {
+            const merged = applyEntityDiff(currentItems, payload.diff);
+            deliver({ ...payload, items: merged });
+          }
+        } catch {
+          // ignore malformed diff event
         }
       });
       es.onerror = () => {
@@ -192,6 +222,8 @@ export function subscribeToFlights(
 
   return () => {
     closed = true;
+    inFlightAbort?.abort();
+    inFlightAbort = null;
     if (pollTimer) clearInterval(pollTimer);
     if (retryTimer) clearTimeout(retryTimer);
     if (sseRetryTimer) clearTimeout(sseRetryTimer);

@@ -489,12 +489,12 @@ export default function GlobeDashboard() {
     void load();
     const timer = setInterval(() => {
       if (isLiveUpdateAllowed(document.visibilityState === 'hidden', false)) void load();
-    }, 15 * 60_000);
+    }, getLayerPollingMs('low', refreshRate));
     return () => {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [layers.forestWatch, livePaused, visibleTick, setSourceStatus, markLiveSync]);
+  }, [layers.forestWatch, livePaused, refreshRate, manualRefreshTick, visibleTick, setSourceStatus, markLiveSync]);
 
   // 4) Open-Meteo Air Quality (120s medium tier, gated by layer)
   useEffect(() => {
@@ -541,12 +541,12 @@ export default function GlobeDashboard() {
     void load();
     const timer = setInterval(() => {
       if (isLiveUpdateAllowed(document.visibilityState === 'hidden', false)) void load();
-    }, 15 * 60_000);
+    }, getLayerPollingMs('low', refreshRate));
     return () => {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [layers.electricity, livePaused, visibleTick, setSourceStatus, markLiveSync]);
+  }, [layers.electricity, livePaused, refreshRate, manualRefreshTick, visibleTick, setSourceStatus, markLiveSync]);
 
   // 6) NOAA SWPC Aurora Forecast (10m)
   useEffect(() => {
@@ -567,12 +567,12 @@ export default function GlobeDashboard() {
     void load();
     const timer = setInterval(() => {
       if (isLiveUpdateAllowed(document.visibilityState === 'hidden', false)) void load();
-    }, 10 * 60_000);
+    }, getLayerPollingMs('low', refreshRate));
     return () => {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [layers.aurora, livePaused, visibleTick, setSourceStatus, markLiveSync]);
+  }, [layers.aurora, livePaused, refreshRate, manualRefreshTick, visibleTick, setSourceStatus, markLiveSync]);
 
   // 7) World Bank + WHO GHO Population & Macro
   useEffect(() => {
@@ -610,9 +610,10 @@ export default function GlobeDashboard() {
         });
       },
       (st) => setStreamStatus(st),
-      (t) => setStreamTransport(t)
+      (t) => setStreamTransport(t),
+      getLayerPollingMs('high', refreshRate)
     );
-  }, [layers.flights, activeTab, livePaused, visibleTick, setSourceStatus, markLiveSync]);
+  }, [layers.flights, activeTab, livePaused, refreshRate, manualRefreshTick, visibleTick, setSourceStatus, markLiveSync]);
 
   // 8b) Regional adsb.lol zoom enrichment when zoomed close (altitude < 0.72)
   useEffect(() => {
@@ -713,12 +714,12 @@ export default function GlobeDashboard() {
     void load();
     const timer = setInterval(() => {
       if (isLiveUpdateAllowed(document.visibilityState === 'hidden', false)) void load();
-    }, 10 * 60_000);
+    }, getLayerPollingMs('low', refreshRate));
     return () => {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [layers.submarineCables, livePaused, visibleTick, setSourceStatus, markLiveSync]);
+  }, [layers.submarineCables, livePaused, refreshRate, manualRefreshTick, visibleTick, setSourceStatus, markLiveSync]);
 
   // 12) Cyber Threat Arcs (6s fast tier, rolling window 24, gated by layer)
   useEffect(() => {
@@ -739,12 +740,12 @@ export default function GlobeDashboard() {
     void load();
     const timer = setInterval(() => {
       if (isLiveUpdateAllowed(document.visibilityState === 'hidden', false)) void load();
-    }, 6000);
+    }, getLayerPollingMs('high', refreshRate));
     return () => {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [layers.cyberThreats, livePaused, visibleTick, setSourceStatus, markLiveSync]);
+  }, [layers.cyberThreats, livePaused, refreshRate, manualRefreshTick, visibleTick, setSourceStatus, markLiveSync]);
 
   // 13) Geopolitical News (GDELT, 120s medium tier, gated by layer)
   useEffect(() => {
