@@ -542,7 +542,7 @@ test('P2-8: AI analyze AUTH_ERROR fallback üretmez, upstream 5xx kural tabanlı
     const fbRes = await post();
     assert.equal(fbRes.status, 200);
     const fbJson = await fbRes.json();
-    assert.equal(fbJson.mode, 'MOCK_LOCAL');
+    assert.equal(fbJson.mode, 'LOCAL');
     assert.match(fbJson.result, /Tek Cümlelik Özet/);
   } finally {
     globalThis.fetch = originalFetch;

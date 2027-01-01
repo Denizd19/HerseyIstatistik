@@ -95,6 +95,8 @@ export async function GET(request: Request) {
   if (cached) {
     return NextResponse.json({
       source: 'cache' as LayerSourceMode,
+      status: 'CACHED',
+      sourceName: 'Cloudflare Radar API v4',
       category,
       labelTr: def.labelTr,
       deprecated: Boolean(def.deprecated),
@@ -109,6 +111,8 @@ export async function GET(request: Request) {
   if (!token) {
     return NextResponse.json({
       source: 'fallback' as LayerSourceMode,
+      status: 'UNAVAILABLE',
+      sourceName: 'Cloudflare Radar API v4',
       category,
       labelTr: def.labelTr,
       deprecated: Boolean(def.deprecated),

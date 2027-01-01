@@ -127,7 +127,7 @@ async function fetchEonetItems(): Promise<{ items: EonetEvent[]; freshSource: 'l
     if (items.length === 0) throw new Error('Empty EONET feed');
     return { items, freshSource: 'live' };
   } catch {
-    return { items: FALLBACK_EONET, freshSource: 'fallback' };
+    return { items: [], freshSource: 'fallback' };
   }
 }
 

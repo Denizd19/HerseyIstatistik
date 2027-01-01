@@ -1,5 +1,4 @@
 import { NextResponse } from 'next/server';
-import { FALLBACK_EARTHQUAKES } from '@/lib/fallbackData';
 import { fetchJsonWithTimeout, getCached, setCached } from '@/lib/serverCache';
 import type { EarthquakeEvent, EarthquakeFeed } from '@/services/types';
 
@@ -128,10 +127,12 @@ export async function GET(request: Request) {
   } catch {
     return NextResponse.json({
       source: 'fallback',
+      status: 'UNAVAILABLE',
+      sourceName: 'USGS Earthquake Hazards Program',
       feed,
       updatedAt: Date.now(),
       bbox: null,
-      items: FALLBACK_EARTHQUAKES,
+      items: [],
     });
   }
 }

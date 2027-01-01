@@ -483,26 +483,18 @@ async function refreshGlobalFlights(): Promise<GlobalRefreshResult> {
     };
   }
 
-  // 5) Final Fallback: transparently labeled (never disguised as live).
-  //    Cached briefly so repeated requests stay fast and SWR stale-serve works.
-  const fallbackItems = generateGlobalCorridorFlights(720);
+  // 5) Honest UNAVAILABLE when all live ADS-B providers fail (never fabricate fake aircraft)
   const note =
     openSky.status === 429
-      ? 'OpenSky hız sınırı (429) ve bölgesel ADS-B erişilemedi — etiketli yedek koridor verisi'
-      : 'Harici ADS-B sağlayıcılarına erişilemedi — etiketli yedek koridor verisi';
-  const fallbackPayload: CachedGlobalPayload = {
-    items: fallbackItems,
-    provider: 'fallback',
-    statusNote: note,
-  };
-  await cacheSet(GLOBAL_CACHE_KEY, fallbackPayload, 20_000);
+      ? 'OpenSky hız sınırı (429) ve bölgesel ADS-B erişilemedi — sahte uçak üretilmedi.'
+      : 'Harici ADS-B sağlayıcılarına şu an erişilemedi — sahte uçak üretilmedi.';
   return {
     source: 'fallback',
     provider: 'fallback',
-    providerName: 'Yedek Koridor Modeli',
+    providerName: 'OpenSky / adsb.lol (Erişilemedi)',
     statusNote: note,
     updatedAt: Date.now(),
-    items: fallbackItems,
+    items: [],
   };
 }
 

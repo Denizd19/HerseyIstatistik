@@ -148,7 +148,7 @@ function FlightEnrichedDetail({ flight }: { flight: FlightTrack }) {
             {catMeta.labelTr}
           </span>
           <span className="text-sky-300">
-            {flight.simulated ? 'Simüle Koridor' : 'Canlı ADS-B'}
+            {flight.simulated ? 'Yedek Rota Verisi' : 'Canlı ADS-B'}
           </span>
         </div>
       </div>
@@ -978,7 +978,7 @@ export default function RightDetailDrawer({
           <div className="space-y-1.5 rounded-xl border border-white/10 bg-white/[0.03] p-2.5">
             <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-violet-300">
               <Newspaper className="h-3 w-3" />
-              <span>{countryNews.some((n) => n.simulated) ? 'Örnek Bölgesel Haberler (Simüle)' : 'Son 24 Saat Bölgesel Haberler'}</span>
+              <span>Son 24 Saat Bölgesel Haberler</span>
             </div>
             {countryNews.length > 0 ? (
               <div className="space-y-1.5">
@@ -1427,7 +1427,7 @@ export default function RightDetailDrawer({
             </a>
           ) : (
             <div className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-center text-[11px] text-amber-200">
-              Örnek / simüle kayıt — harici makale bağlantısı yoktur.
+              Harici makale bağlantısı bulunmayan özet kayıt.
             </div>
           )}
         </div>

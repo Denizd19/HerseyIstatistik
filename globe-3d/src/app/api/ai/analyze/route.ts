@@ -109,8 +109,8 @@ export async function POST(request: Request) {
 
   if (!geminiKey && !openaiKey) {
     return NextResponse.json({
-      mode: 'MOCK_LOCAL',
-      provider: 'Yerel Kural Tabanlı Analiz (API Anahtarı Tanımlı Değil)',
+      mode: 'LOCAL',
+      provider: 'Kural Tabanlı Yerel Özet (API Anahtarı Tanımlı Değil)',
       remainingQuota: rl.remaining,
       generatedAt: new Date().toISOString(),
       result: buildDeterministicLocalAnalysis(validated.text),
@@ -139,8 +139,8 @@ export async function POST(request: Request) {
           ? 'AI servisi zaman aşımına uğradı — deterministik kural tabanlı özet üretildi.'
           : 'AI sağlayıcı geçici olarak yanıt vermedi — deterministik kural tabanlı özet üretildi.';
       return NextResponse.json({
-        mode: 'MOCK_LOCAL',
-        provider: 'Kural Tabanlı Yedek Motor (AI Zaman Aşımı/Hata)',
+        mode: 'LOCAL',
+        provider: 'Kural Tabanlı Yerel Özet (AI Zaman Aşımı/Hata)',
         remainingQuota: rl.remaining,
         generatedAt: new Date().toISOString(),
         result: buildDeterministicLocalAnalysis(validated.text, reason),

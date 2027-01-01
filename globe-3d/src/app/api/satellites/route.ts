@@ -1,35 +1,21 @@
 import { NextResponse } from 'next/server';
 import { fetchJsonWithTimeout, swrFetch } from '@/lib/serverCache';
-import type { SatelliteOrbitItem } from '@/services/types';
+import type { LayerSourceMode, SatelliteOrbitItem } from '@/services/types';
 
 export const dynamic = 'force-dynamic';
+export const runtime = 'nodejs';
 
-interface SatSeed {
-  id: string;
-  noradId: number;
-  name: string;
-  category: SatelliteOrbitItem['category'];
-  inclinationDeg: number;
-  periodSec: number;
-  altitudeKm: number;
-  velocityKmh: number;
-  swathKm: number;
-  phaseOffset: number;
-  lngOffset: number;
-  color: string;
+interface CelesTrakGp {
+  OBJECT_NAME?: string;
+  NORAD_CAT_ID?: number;
+  EPOCH?: string;
+  MEAN_MOTION?: number;
+  ECCENTRICITY?: number;
+  INCLINATION?: number;
+  RA_OF_ASC_NODE?: number;
+  ARG_OF_PERICENTER?: number;
+  MEAN_ANOMALY?: number;
 }
-
-const SAT_SEEDS: SatSeed[] = [
-  { id: 'sat-iss', noradId: 25544, name: 'ISS (Zarya)', category: 'ISS', inclinationDeg: 51.64, periodSec: 5561, altitudeKm: 419, velocityKmh: 27580, swathKm: 4500, phaseOffset: 0.2, lngOffset: 15, color: '#22d3ee' },
-  { id: 'sat-hst', noradId: 20580, name: 'Hubble Uzay Teleskobu', category: 'Teleskop', inclinationDeg: 28.47, periodSec: 5724, altitudeKm: 535, velocityKmh: 27320, swathKm: 1200, phaseOffset: 1.4, lngOffset: -65, color: '#a855f7' },
-  { id: 'sat-s2a', noradId: 40697, name: 'Sentinel-2A (ESA)', category: 'Gözlem', inclinationDeg: 98.56, periodSec: 6036, altitudeKm: 786, velocityKmh: 26850, swathKm: 290, color: '#10b981', phaseOffset: 2.5, lngOffset: 42 },
-  { id: 'sat-l9', noradId: 49260, name: 'Landsat-9 (NASA/USGS)', category: 'Gözlem', inclinationDeg: 98.22, periodSec: 5940, altitudeKm: 705, velocityKmh: 27010, swathKm: 185, color: '#f59e0b', phaseOffset: 3.9, lngOffset: -12 },
-  { id: 'sat-css', noradId: 48274, name: 'Tiangong İstasyonu', category: 'ISS', inclinationDeg: 41.47, periodSec: 5520, altitudeKm: 390, velocityKmh: 27660, swathKm: 4100, phaseOffset: 4.8, lngOffset: 108, color: '#38bdf8' },
-  { id: 'sat-sl1', noradId: 44713, name: 'Starlink-3000 Grubu', category: 'Takımyıldız', inclinationDeg: 53.05, periodSec: 5736, altitudeKm: 550, velocityKmh: 27280, swathKm: 950, phaseOffset: 0.9, lngOffset: -125, color: '#e2e8f0' },
-];
-
-const ISS_POS_KEY = 'space:iss-pos:v1';
-const ISS_POS_TTL_MS = 60_000;
 
 interface IssPos {
   latitude: number;
@@ -39,89 +25,208 @@ interface IssPos {
   footprint: number;
 }
 
+const TRACKED_META: Record<
+  number,
+  { id: string; labelTr: string; category: SatelliteOrbitItem['category']; swathKm: number; color: string }
+> = {
+  25544: { id: 'sat-iss', labelTr: 'ISS (Zarya)', category: 'ISS', swathKm: 4500, color: '#22d3ee' },
+  48274: { id: 'sat-css', labelTr: 'Tiangong (CSS)', category: 'ISS', swathKm: 4100, color: '#38bdf8' },
+  20580: { id: 'sat-hst', labelTr: 'Hubble Uzay Teleskobu', category: 'Teleskop', swathKm: 1200, color: '#a855f7' },
+  40697: { id: 'sat-s2a', labelTr: 'Sentinel-2A (ESA)', category: 'Gözlem', swathKm: 290, color: '#10b981' },
+  49260: { id: 'sat-l9', labelTr: 'Landsat-9 (NASA/USGS)', category: 'Gözlem', swathKm: 185, color: '#f59e0b' },
+};
+
+const MU_EARTH_KM3_S2 = 398600.4418;
+const R_EARTH_KM = 6371.0;
+
+/**
+ * Propagates a real CelesTrak GP element set to geodetic (lat, lng, altKm, speedKmh)
+ * at time `tMs` using Keplerian motion + GMST Earth rotation.
+ */
+function propagateGpAt(
+  gp: CelesTrakGp,
+  tMs: number
+): { lat: number; lng: number; altitudeKm: number; velocityKmh: number } | null {
+  const nRevPerDay = Number(gp.MEAN_MOTION);
+  const incDeg = Number(gp.INCLINATION);
+  const raanDeg = Number(gp.RA_OF_ASC_NODE);
+  const argpDeg = Number(gp.ARG_OF_PERICENTER);
+  const maDeg = Number(gp.MEAN_ANOMALY);
+  const epochMs = gp.EPOCH ? Date.parse(`${gp.EPOCH}Z`) : NaN;
+
+  if (
+    !Number.isFinite(nRevPerDay) ||
+    nRevPerDay <= 0 ||
+    !Number.isFinite(incDeg) ||
+    !Number.isFinite(raanDeg) ||
+    !Number.isFinite(argpDeg) ||
+    !Number.isFinite(maDeg) ||
+    !Number.isFinite(epochMs)
+  ) {
+    return null;
+  }
+
+  const nRadPerSec = (nRevPerDay * 2 * Math.PI) / 86400;
+  const aKm = Math.cbrt(MU_EARTH_KM3_S2 / (nRadPerSec * nRadPerSec));
+  const altitudeKm = Math.max(160, aKm - R_EARTH_KM);
+  const velocityKmh = Math.sqrt(MU_EARTH_KM3_S2 / aKm) * 3600;
+
+  const dtSec = (tMs - epochMs) / 1000;
+  const uRad = ((argpDeg + maDeg) * Math.PI) / 180 + nRadPerSec * dtSec;
+  const incRad = (incDeg * Math.PI) / 180;
+  const raanRad = (raanDeg * Math.PI) / 180;
+
+  // ECI unit position vector
+  const cosU = Math.cos(uRad);
+  const sinU = Math.sin(uRad);
+  const cosO = Math.cos(raanRad);
+  const sinO = Math.sin(raanRad);
+  const cosI = Math.cos(incRad);
+  const sinI = Math.sin(incRad);
+
+  const xEci = cosO * cosU - sinO * sinU * cosI;
+  const yEci = sinO * cosU + cosO * sinU * cosI;
+  const zEci = sinU * sinI;
+
+  // Greenwich Mean Sidereal Time (rad)
+  const jd = tMs / 86_400_000 + 2440587.5;
+  const gmstDeg = (280.46061837 + 360.98564736629 * (jd - 2451545.0)) % 360;
+  const gmstRad = (gmstDeg * Math.PI) / 180;
+
+  const lat = (Math.asin(Math.max(-1, Math.min(1, zEci))) * 180) / Math.PI;
+  const lonEci = Math.atan2(yEci, xEci);
+  const rawLng = ((lonEci - gmstRad) * 180) / Math.PI;
+  const lng = ((((rawLng % 360) + 540) % 360) - 180);
+
+  return { lat, lng, altitudeKm, velocityKmh };
+}
+
+const GP_CACHE_KEY = 'space:celestrak-gp:v2';
+const GP_TTL_MS = 60 * 60_000;
+const ISS_POS_KEY = 'space:iss-pos:v2';
+const ISS_POS_TTL_MS = 60_000;
+
+async function fetchCelesTrakGp(): Promise<CelesTrakGp[]> {
+  const [stations, hst] = await Promise.all([
+    fetchJsonWithTimeout<CelesTrakGp[]>(
+      'https://celestrak.org/NORAD/elements/gp.php?GROUP=stations&FORMAT=json',
+      6000
+    ).catch(() => []),
+    fetchJsonWithTimeout<CelesTrakGp[]>(
+      'https://celestrak.org/NORAD/elements/gp.php?CATNR=20580&FORMAT=json',
+      5000
+    ).catch(() => []),
+  ]);
+
+  const byId = new Map<number, CelesTrakGp>();
+  for (const row of [...(Array.isArray(stations) ? stations : []), ...(Array.isArray(hst) ? hst : [])]) {
+    if (typeof row.NORAD_CAT_ID === 'number') {
+      byId.set(row.NORAD_CAT_ID, row);
+    }
+  }
+  return Array.from(byId.values());
+}
+
 async function fetchIssPos(): Promise<IssPos | null> {
   try {
     return await fetchJsonWithTimeout<IssPos>(
       'https://api.wheretheiss.at/v1/satellites/25544',
-      3500
+      4000
     );
   } catch {
     return null;
   }
 }
 
-function computeOrbitTrack(
-  inclinationDeg: number,
-  currentLat: number,
-  currentLng: number,
-  periodSec: number,
-  visualAlt: number
-): Array<{ lat: number; lng: number; alt: number }> {
-  const incRad = Math.min(82, inclinationDeg) * (Math.PI / 180);
-  const sinRatio = Math.max(-1, Math.min(1, currentLat / Math.max(1, Math.min(82, inclinationDeg))));
-  const basePhase = Math.asin(sinRatio);
-  const lngSpeed = (360 / periodSec) * 1.15;
-  const pts: Array<{ lat: number; lng: number; alt: number }> = [];
-
-  for (let i = -24; i <= 20; i++) {
-    const dtSec = i * 95;
-    const phase = basePhase + (dtSec / periodSec) * Math.PI * 2;
-    const lat = (Math.asin(Math.sin(incRad) * Math.sin(phase)) * 180) / Math.PI;
-    const rawLng = currentLng + dtSec * lngSpeed;
-    const lng = ((((rawLng % 360) + 540) % 360) - 180);
-    pts.push({ lat, lng, alt: visualAlt });
-  }
-  return pts;
-}
-
 export async function GET() {
-  // ISS telemetry is the only upstream call; SWR-cached for 60s. All other
-  // satellite positions are computed in-memory per request (no network).
-  const issRes = await swrFetch<IssPos | null>(ISS_POS_KEY, ISS_POS_TTL_MS, fetchIssPos, 10 * 60_000);
-  const issLivePos = issRes.data;
+  const [gpRes, issRes] = await Promise.all([
+    swrFetch<CelesTrakGp[]>(GP_CACHE_KEY, GP_TTL_MS, fetchCelesTrakGp, 6 * 60 * 60_000),
+    swrFetch<IssPos | null>(ISS_POS_KEY, ISS_POS_TTL_MS, fetchIssPos, 10 * 60_000),
+  ]);
 
-  const nowSec = Date.now() / 1000;
-  const items: SatelliteOrbitItem[] = SAT_SEEDS.map((seed) => {
-    let lat: number;
-    let lng: number;
-    let altitudeKm = seed.altitudeKm;
-    let velocityKmh = seed.velocityKmh;
-    let swathKm = seed.swathKm;
+  const nowMs = Date.now();
+  const items: SatelliteOrbitItem[] = [];
 
-    if (seed.noradId === 25544 && issLivePos) {
-      lat = Number(issLivePos.latitude);
-      lng = Number(issLivePos.longitude);
-      altitudeKm = Number(issLivePos.altitude);
-      velocityKmh = Number(issLivePos.velocity);
-      swathKm = Number(issLivePos.footprint);
-    } else {
-      const clampedInc = Math.min(82, seed.inclinationDeg);
-      const phase = ((nowSec / seed.periodSec) * Math.PI * 2) + seed.phaseOffset;
-      lat = clampedInc * Math.sin(phase);
-      lng = ((((nowSec * 0.055 + seed.lngOffset) % 360) + 540) % 360) - 180;
+  // Keep curated priority NORADs first, then top live stations from CelesTrak GP
+  const selectedGps = gpRes.data
+    .filter((g) => typeof g.NORAD_CAT_ID === 'number')
+    .sort((a, b) => {
+      const aPri = TRACKED_META[a.NORAD_CAT_ID!] ? 0 : 1;
+      const bPri = TRACKED_META[b.NORAD_CAT_ID!] ? 0 : 1;
+      return aPri - bPri;
+    })
+    .slice(0, 8);
+
+  for (const gp of selectedGps) {
+    const noradId = gp.NORAD_CAT_ID!;
+    const meta = TRACKED_META[noradId];
+    const prop = propagateGpAt(gp, nowMs);
+    if (!prop) continue;
+
+    let { lat, lng, altitudeKm, velocityKmh } = prop;
+    let swathKm = meta?.swathKm ?? 2200;
+
+    if (noradId === 25544 && issRes.data) {
+      lat = Number(issRes.data.latitude);
+      lng = Number(issRes.data.longitude);
+      altitudeKm = Number(issRes.data.altitude);
+      velocityKmh = Number(issRes.data.velocity);
+      swathKm = Number(issRes.data.footprint);
     }
 
     const visualAlt = Math.min(0.19, 0.075 + (altitudeKm - 380) / 3800);
-    return {
-      id: seed.id,
-      noradId: seed.noradId,
-      name: seed.name,
-      category: seed.category,
-      lat,
-      lng,
-      altitudeKm,
-      velocityKmh,
-      swathKm,
-      color: seed.color,
-      simulated: seed.noradId !== 25544,
-      orbitPath: computeOrbitTrack(seed.inclinationDeg, lat, lng, seed.periodSec, visualAlt),
-    };
-  });
+    const orbitPath: Array<{ lat: number; lng: number; alt: number }> = [];
+    for (let i = -24; i <= 20; i++) {
+      const p = propagateGpAt(gp, nowMs + i * 95_000);
+      if (p) orbitPath.push({ lat: p.lat, lng: p.lng, alt: visualAlt });
+    }
+
+    items.push({
+      id: meta?.id ?? `sat-${noradId}`,
+      noradId,
+      name: meta?.labelTr ?? gp.OBJECT_NAME ?? `NORAD ${noradId}`,
+      category: meta?.category ?? 'ISS',
+      lat: Number(lat.toFixed(3)),
+      lng: Number(lng.toFixed(3)),
+      altitudeKm: Number(altitudeKm.toFixed(1)),
+      velocityKmh: Math.round(velocityKmh),
+      swathKm: Math.round(swathKm),
+      color: meta?.color ?? '#38bdf8',
+      simulated: false,
+      orbitPath,
+    });
+  }
+
+  // If CelesTrak is temporarily unreachable but WhereTheISS succeeded, still show live ISS
+  if (items.length === 0 && issRes.data) {
+    const visualAlt = Math.min(0.19, 0.075 + (issRes.data.altitude - 380) / 3800);
+    items.push({
+      id: 'sat-iss',
+      noradId: 25544,
+      name: 'ISS (Zarya)',
+      category: 'ISS',
+      lat: Number(issRes.data.latitude),
+      lng: Number(issRes.data.longitude),
+      altitudeKm: Number(issRes.data.altitude),
+      velocityKmh: Math.round(issRes.data.velocity),
+      swathKm: Math.round(issRes.data.footprint),
+      color: '#22d3ee',
+      simulated: false,
+      orbitPath: [{ lat: issRes.data.latitude, lng: issRes.data.longitude, alt: visualAlt }],
+    });
+  }
+
+  const hasLive = items.length > 0;
+  const fromCache = gpRes.fromCache && issRes.fromCache;
+  const source: LayerSourceMode = hasLive ? (fromCache ? 'cache' : 'live') : 'fallback';
+  const status = hasLive ? (fromCache ? 'CACHED' : 'LIVE') : 'UNAVAILABLE';
 
   return NextResponse.json(
     {
-      source: issLivePos ? (issRes.fromCache ? 'cache' : 'live') : 'fallback',
-      updatedAt: issRes.cachedAt || Date.now(),
+      source,
+      status,
+      sourceName: 'CelesTrak GP + WhereTheISS',
+      updatedAt: Math.max(gpRes.cachedAt, issRes.cachedAt),
       items,
     },
     { headers: { 'Cache-Control': 'no-store' } }

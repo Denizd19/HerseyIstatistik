@@ -1,5 +1,4 @@
 import { NextResponse } from 'next/server';
-import { FALLBACK_NEWS } from '@/lib/fallbackData';
 import {
   canonicalizeNewsUrl,
   deduplicateCountryNews,
@@ -166,35 +165,13 @@ export async function GET(request: Request) {
       freshSource: 'live' as const,
     };
   } catch {
-    if (isCountryScoped) {
-      // Only return fallback items that genuinely match this country; never copy other countries' news
-      const normName = (rawCountryName || scopedGeo?.name || '').toLocaleLowerCase('tr-TR');
-      const matchedFallback = deduplicateCountryNews(
-        FALLBACK_NEWS.filter(
-          (n) =>
-            (normName && n.countryName.toLocaleLowerCase('tr-TR') === normName) ||
-            (rawIso2 && n.countryIso2?.toUpperCase() === rawIso2)
-        ),
-        rawIso2 || undefined
-      );
-      const note =
-        matchedFallback.length > 0
-          ? 'GDELT canlı akışı yanıt vermedi; yalnızca bu ülkeye ait yedek kayıt gösteriliyor.'
-          : 'GDELT canlı akışına şu an ulaşılamıyor (kota/ağ zaman aşımı). Başka ülke haberleri karıştırılmadı.';
-      return {
-        items: matchedFallback,
-        statusNote: note,
-        sourceName: 'GDELT (Yedek / Erişilemedi)',
-        freshSource: 'fallback' as const,
-      };
-    }
-
-    const globalFallback = deduplicateCountryNews(FALLBACK_NEWS);
-    const note = 'GDELT canlı akışına ulaşılamadı; örnek jeopolitik kayıtlar gösteriliyor.';
+    const note = isCountryScoped
+      ? 'GDELT canlı akışına şu an ulaşılamıyor (kota/ağ zaman aşımı). Sahte veya başka ülke haberi üretilmedi.'
+      : 'GDELT canlı akışına şu an ulaşılamıyor — sahte haber üretilmedi.';
     return {
-      items: globalFallback,
+      items: [],
       statusNote: note,
-      sourceName: 'Örnek Haber Yedeği',
+      sourceName: 'GDELT Project Doc API v2 (Erişilemedi)',
       freshSource: 'fallback' as const,
     };
   } });

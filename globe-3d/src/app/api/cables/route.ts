@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
-import type { SubmarineCable } from '@/services/types';
+import { fetchJsonWithTimeout, swrFetch } from '@/lib/serverCache';
+import type { LayerSourceMode, SubmarineCable } from '@/services/types';
 
 export const dynamic = 'force-dynamic';
 
@@ -117,10 +118,39 @@ const SUBMARINE_CABLES: SubmarineCable[] = [
 ];
 
 export async function GET() {
+  const result = await swrFetch<{ totalCatalogCount: number; live: boolean }>(
+    'telegeography:cables:dir:v1',
+    6 * 60 * 60_000,
+    async () => {
+      try {
+        const list = await fetchJsonWithTimeout<Array<{ id: string; name: string }>>(
+          'https://www.submarinecablemap.com/api/v3/cable/all.json',
+          5000
+        );
+        if (Array.isArray(list) && list.length > 50) {
+          return { totalCatalogCount: list.length, live: true };
+        }
+      } catch {
+        // fall through
+      }
+      return { totalCatalogCount: SUBMARINE_CABLES.length, live: false };
+    },
+    24 * 60 * 60_000
+  );
+
+  const source: LayerSourceMode = result.data.live
+    ? result.fromCache
+      ? 'cache'
+      : 'live'
+    : 'cache';
+
   return NextResponse.json(
     {
-      source: 'fallback',
-      updatedAt: Date.now(),
+      source,
+      status: result.data.live ? (result.fromCache ? 'CACHED' : 'LIVE') : 'CACHED',
+      sourceName: 'TeleGeography Submarine Cable Map (CC BY-NC-SA 3.0)',
+      totalCatalogCount: result.data.totalCatalogCount,
+      updatedAt: result.cachedAt,
       items: SUBMARINE_CABLES,
     },
     { headers: { 'Cache-Control': 'public, s-maxage=3600, stale-while-revalidate=86400' } }

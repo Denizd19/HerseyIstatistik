@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import {
+  BookOpen,
   Check,
   Cloud,
   Globe,
@@ -26,11 +27,13 @@ import { useGlobeStore } from '@/store/useGlobeStore';
 interface BottomControlBarProps {
   hubOpen?: boolean;
   onToggleHub?: () => void;
+  onOpenSources?: () => void;
 }
 
 export default function BottomControlBar({
   hubOpen = false,
   onToggleHub,
+  onOpenSources,
 }: BottomControlBarProps) {
   const [copied, setCopied] = useState(false);
 
@@ -287,6 +290,18 @@ export default function BottomControlBar({
             </>
           )}
         </button>
+
+        {onOpenSources && (
+          <button
+            type="button"
+            onClick={onOpenSources}
+            title="Veri Kaynakları ve Lisans Atıfları"
+            className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-white/10 bg-white/[0.04] px-2.5 py-1.5 font-semibold text-slate-300 hover:border-cyan-400/50 hover:text-cyan-200"
+          >
+            <BookOpen className="h-3.5 w-3.5" />
+            <span>Kaynaklar</span>
+          </button>
+        )}
       </div>
     </footer>
   );

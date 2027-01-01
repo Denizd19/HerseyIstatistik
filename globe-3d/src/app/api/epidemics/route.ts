@@ -647,54 +647,206 @@ async function discoverWhoIndicatorCode(keyword: string): Promise<string | null>
   }
 }
 
+interface WhoDonRow {
+  Id?: string;
+  Title?: string;
+  DonId?: string;
+  PublicationDate?: string;
+  ItemDefaultUrl?: string;
+  Summary?: string;
+  Overview?: string;
+}
+
+const ENGLISH_COUNTRY_TO_ISO3: Record<string, string> = {
+  china: 'CHN',
+  nigeria: 'NGA',
+  congo: 'COD',
+  'democratic republic of the congo': 'COD',
+  uganda: 'UGA',
+  mozambique: 'MOZ',
+  tanzania: 'TZA',
+  kenya: 'KEN',
+  ethiopia: 'ETH',
+  sudan: 'SDN',
+  'south sudan': 'SSD',
+  somalia: 'SOM',
+  yemen: 'YEM',
+  afghanistan: 'AFG',
+  pakistan: 'PAK',
+  india: 'IND',
+  bangladesh: 'BGD',
+  indonesia: 'IDN',
+  philippines: 'PHL',
+  vietnam: 'VNM',
+  thailand: 'THA',
+  malaysia: 'MYS',
+  brazil: 'BRA',
+  argentina: 'ARG',
+  colombia: 'COL',
+  peru: 'PER',
+  mexico: 'MEX',
+  haiti: 'HTI',
+  malawi: 'MWI',
+  zambia: 'ZMB',
+  zimbabwe: 'ZWE',
+  'south africa': 'ZAF',
+  burundi: 'BDI',
+  rwanda: 'RWA',
+  cameroon: 'CMR',
+  ghana: 'GHA',
+  'united states': 'USA',
+  canada: 'CAN',
+  'united kingdom': 'GBR',
+  france: 'FRA',
+  germany: 'DEU',
+  italy: 'ITA',
+  spain: 'ESP',
+  russia: 'RUS',
+  japan: 'JPN',
+  australia: 'AUS',
+  syria: 'SYR',
+  lebanon: 'LBN',
+  egypt: 'EGY',
+  'saudi arabia': 'SAU',
+  turkey: 'TUR',
+  turkiye: 'TUR',
+};
+
+function stripHtmlTags(html?: string): string {
+  if (!html) return '';
+  return html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+async function fetchWhoDonHotspots(disease: DiseaseId): Promise<EpidemicOutbreakHotspot[]> {
+  const donKey = 'who:don:latest:v1';
+  let rows = getCached<WhoDonRow[]>(donKey)?.data ?? null;
+  if (!rows) {
+    try {
+      const raw = await fetchJsonWithTimeout<{ value?: WhoDonRow[] }>(
+        'https://www.who.int/api/news/diseaseoutbreaknews?$top=25&$orderby=PublicationDate%20desc',
+        5500
+      );
+      rows = Array.isArray(raw.value) ? raw.value : [];
+      if (rows.length > 0) setCached(donKey, rows, 6 * 60 * 60_000);
+    } catch {
+      rows = [];
+    }
+  }
+
+  const kw = DISEASE_CFG[disease].searchKeyword.toLowerCase();
+  const mapped: EpidemicOutbreakHotspot[] = [];
+
+  for (const r of rows) {
+    const title = (r.Title ?? '').trim();
+    if (!title) continue;
+    const titleLower = title.toLowerCase();
+    // Match country suffix after " - " or anywhere in title
+    const parts = title.split(/\s+[-–—]\s+/);
+    const tail = (parts[parts.length - 1] ?? '').toLowerCase().trim();
+    let iso3: string | undefined = ENGLISH_COUNTRY_TO_ISO3[tail];
+    if (!iso3) {
+      for (const [en, code] of Object.entries(ENGLISH_COUNTRY_TO_ISO3)) {
+        if (titleLower.includes(en)) {
+          iso3 = code;
+          break;
+        }
+      }
+    }
+    const seed = iso3 ? COUNTRY_COORDS[iso3] : undefined;
+    if (!iso3 || !seed) continue;
+
+    const matchesDisease =
+      titleLower.includes(kw) ||
+      (disease === 'flu' && (titleLower.includes('avian') || titleLower.includes('h5n1') || titleLower.includes('mers'))) ||
+      (disease === 'mpox' && titleLower.includes('monkeypox'));
+
+    const summaryText = stripHtmlTags(r.Summary || r.Overview).slice(0, 220);
+    const donUrl = r.ItemDefaultUrl
+      ? `https://www.who.int/emergencies/disease-outbreak-news/item${r.ItemDefaultUrl}`
+      : 'https://www.who.int/emergencies/disease-outbreak-news';
+
+    mapped.push({
+      id: `who-don-${r.DonId ?? r.Id ?? mapped.length}`,
+      disease,
+      title,
+      countryIso3: iso3,
+      countryName: COUNTRY_NAMES_TR[iso3] ?? seed.nameTr,
+      lat: seed.lat,
+      lng: seed.lng,
+      severity: matchesDisease ? 'yuksek' : 'orta',
+      casesReported: 0,
+      date: (r.PublicationDate ?? new Date().toISOString()).slice(0, 10),
+      summary: summaryText || 'WHO Disease Outbreak News (DON) resmi salgın bildirimi.',
+      sourceUrl: donUrl,
+    });
+  }
+
+  // Prefer disease-matched WHO DON alerts first, falling back to latest live WHO DON alerts
+  const matched = mapped.filter((m) => m.severity === 'yuksek');
+  return (matched.length > 0 ? matched : mapped).slice(0, 8);
+}
+
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const rawDisease = (searchParams.get('disease') || 'malaria') as DiseaseId;
   const disease: DiseaseId = VALID_DISEASES.has(rawDisease) ? rawDisease : 'malaria';
   const cfg = DISEASE_CFG[disease];
 
-  const cacheKey = `epidemics:${disease}:v1`;
+  const cacheKey = `epidemics:${disease}:v2`;
   const cached = getCached<EpidemicDiseasePayload>(cacheKey);
   if (cached) {
     return NextResponse.json({
       ...cached.data,
       source: 'cache' as LayerSourceMode,
+      status: cached.data.countries.length > 0 || cached.data.hotspots.length > 0 ? 'CACHED' : 'UNAVAILABLE',
     });
   }
 
   let liveCountries: EpidemicCountryStat[] | null = null;
   let activeIndicatorCode = cfg.indicatorCode;
 
-  if (disease === 'malaria') {
-    // MALARIA_EST_INCIDENCE is per 1,000 at risk -> *100 for per 100k
-    liveCountries = await fetchWhoGhoIndicator('malaria', 'MALARIA_EST_INCIDENCE', 100);
-  } else if (disease === 'cholera') {
-    liveCountries = await fetchWhoGhoIndicator('cholera', 'CHOLERA_0000000001', 1);
-  } else if (disease === 'covid19') {
-    liveCountries = await fetchCovid19Live();
-  } else {
-    const discovered = await discoverWhoIndicatorCode(cfg.searchKeyword);
-    if (discovered) {
-      activeIndicatorCode = discovered;
-      liveCountries = await fetchWhoGhoIndicator(disease, discovered, 1);
-    }
-  }
+  const [countryResult, hotspots] = await Promise.all([
+    (async () => {
+      if (disease === 'malaria') {
+        return fetchWhoGhoIndicator('malaria', 'MALARIA_EST_INCIDENCE', 100);
+      }
+      if (disease === 'cholera') {
+        return fetchWhoGhoIndicator('cholera', 'CHOLERA_0000000001', 1);
+      }
+      if (disease === 'covid19') {
+        return fetchCovid19Live();
+      }
+      const discovered = await discoverWhoIndicatorCode(cfg.searchKeyword);
+      if (discovered) {
+        activeIndicatorCode = discovered;
+        return fetchWhoGhoIndicator(disease, discovered, 1);
+      }
+      return null;
+    })(),
+    fetchWhoDonHotspots(disease),
+  ]);
 
-  const source: LayerSourceMode = liveCountries ? 'live' : 'fallback';
-  const countries = liveCountries ?? buildFallbackCountries(disease);
+  liveCountries = countryResult;
+  const hasLive = Boolean((liveCountries && liveCountries.length > 0) || hotspots.length > 0);
+  const source: LayerSourceMode = hasLive ? 'live' : 'fallback';
+  const status = hasLive ? 'LIVE' : 'UNAVAILABLE';
 
-  const payload: EpidemicDiseasePayload = {
+  const payload: EpidemicDiseasePayload & { status: 'LIVE' | 'CACHED' | 'UNAVAILABLE'; sourceName: string } = {
     disease,
     labelTr: cfg.labelTr,
     indicatorCode: activeIndicatorCode,
     unitLabel: cfg.unitLabel,
     colorHex: cfg.colorHex,
     source,
+    status,
+    sourceName: 'WHO GHO OData + WHO Disease Outbreak News (DON)',
     updatedAt: Date.now(),
-    countries,
-    hotspots: CURATED_HOTSPOTS[disease],
+    countries: liveCountries ?? [],
+    hotspots,
   };
 
-  setCached(cacheKey, payload, CACHE_TTL_MS);
+  if (hasLive) {
+    setCached(cacheKey, payload, CACHE_TTL_MS);
+  }
   return NextResponse.json(payload);
 }

@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
 import BottomControlBar from './BottomControlBar';
 import CommandPaletteModal from './CommandPaletteModal';
+import DataAttributionModal from './DataAttributionModal';
 import EpidemicLegend from './EpidemicLegend';
 import GlobalBriefingModal from './GlobalBriefingModal';
 import GlobeErrorBoundary from './GlobeErrorBoundary';
@@ -132,6 +133,7 @@ export default function GlobeDashboard() {
   const [activeTab, setActiveTab] = useState<TopWorkspaceTab>('overview');
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [briefingOpen, setBriefingOpen] = useState(false);
+  const [sourcesOpen, setSourcesOpen] = useState(false);
   const [deepLinkDone, setDeepLinkDone] = useState({ country: false, cam: false, city: false });
   const [showModePicker, setShowModePicker] = useState(false);
   const [modeChecked, setModeChecked] = useState(false);
@@ -1113,7 +1115,11 @@ export default function GlobeDashboard() {
             earthquakeBbox={earthquakeBbox}
             cameras={cameras}
           />
-          <BottomControlBar hubOpen={hubOpen} onToggleHub={() => setHubOpen((v) => !v)} />
+          <BottomControlBar
+            hubOpen={hubOpen}
+            onToggleHub={() => setHubOpen((v) => !v)}
+            onOpenSources={() => setSourcesOpen(true)}
+          />
         </>
       )}
 
@@ -1151,6 +1157,10 @@ export default function GlobeDashboard() {
         cyberThreats={cyberThreats}
         flightCount={flights.length}
         aurora={aurora}
+      />
+      <DataAttributionModal
+        open={sourcesOpen}
+        onClose={() => setSourcesOpen(false)}
       />
       {showModePicker && (
         <LandingModePicker

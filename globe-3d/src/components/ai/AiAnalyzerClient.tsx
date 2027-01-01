@@ -16,7 +16,7 @@ import {
 import { AI_INPUT_MAX_CHARS, AI_INPUT_MIN_CHARS } from '@/lib/aiRateLimit';
 
 interface AnalyzeSuccess {
-  mode: 'LIVE' | 'MOCK_LOCAL';
+  mode: 'LIVE' | 'LOCAL';
   provider: string;
   remainingQuota: number;
   generatedAt: string;
@@ -307,7 +307,7 @@ export default function AiAnalyzerClient() {
                           : 'border-amber-400/40 bg-amber-500/15 text-amber-200'
                       }`}
                     >
-                      {data.mode === 'LIVE' ? 'CANLI AI' : 'YEREL ANALİZ'}
+                      {data.mode === 'LIVE' ? 'CANLI AI' : 'LOCAL · Kural Tabanlı Özet'}
                     </span>
                     <span className="text-slate-400">
                       Kalan dk kotası: {data.remainingQuota}

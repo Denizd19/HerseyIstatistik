@@ -1,7 +1,9 @@
 import { NextResponse } from 'next/server';
-import type { MaritimePort, MaritimeVessel } from '@/services/types';
+import { swrFetch } from '@/lib/serverCache';
+import type { LayerSourceMode, MaritimePort, MaritimeVessel } from '@/services/types';
 
 export const dynamic = 'force-dynamic';
+export const runtime = 'nodejs';
 
 const MAJOR_PORTS: MaritimePort[] = [
   { id: 'port-ist', name: 'Ambarlı / İstanbul', country: 'Türkiye', lat: 40.97, lng: 28.69, annualTeuM: 3.4 },
@@ -18,69 +20,174 @@ const MAJOR_PORTS: MaritimePort[] = [
   { id: 'port-dur', name: 'Durban', country: 'Güney Afrika', lat: -29.87, lng: 31.02, annualTeuM: 2.7 },
 ];
 
-interface ShippingLane {
-  name: string;
-  type: MaritimeVessel['vesselType'];
-  flag: string;
-  origin: string;
-  dest: string;
-  knots: number;
-  waypoints: Array<[number, number]>;
-  phase: number;
-  cycleSec: number;
+interface DigitrafficLocationFeature {
+  mmsi?: number;
+  geometry?: { coordinates?: [number, number] };
+  properties?: {
+    mmsi?: number;
+    sog?: number;
+    cog?: number;
+    heading?: number;
+    navStat?: number;
+  };
 }
 
-const LANES: ShippingLane[] = [
-  { name: 'MSC ANADOLU', type: 'Konteyner', flag: 'TR', origin: 'İstanbul', dest: 'Rotterdam', knots: 19, waypoints: [[40.9, 28.7], [38.2, 24.4], [36.5, 14.2], [35.9, -5.6], [43.8, -9.8], [50.2, -1.8], [51.9, 4.4]], phase: 0.12, cycleSec: 5400 },
-  { name: 'EVER GLOBE', type: 'Konteyner', flag: 'PA', origin: 'Şanghay', dest: 'Port Said', knots: 20, waypoints: [[31.2, 121.5], [22.1, 114.2], [1.3, 103.8], [5.8, 80.2], [12.8, 45.0], [29.9, 32.5]], phase: 0.45, cycleSec: 6400 },
-  { name: 'MAERSK BOSPHORUS', type: 'Konteyner', flag: 'DK', origin: 'Mersin', dest: 'Jebel Ali', knots: 18, waypoints: [[36.7, 34.6], [31.3, 32.3], [21.5, 38.8], [12.6, 43.4], [22.5, 59.8], [25.0, 55.1]], phase: 0.68, cycleSec: 4600 },
-  { name: 'CMA CGM ATLAS', type: 'Konteyner', flag: 'FR', origin: 'Rotterdam', dest: 'New York', knots: 21, waypoints: [[51.9, 4.5], [49.8, -6.2], [47.2, -32.0], [42.5, -58.0], [40.6, -74.0]], phase: 0.28, cycleSec: 4800 },
-  { name: 'PACIFIC STAR', type: 'Tanker', flag: 'LR', origin: 'Busan', dest: 'Los Angeles', knots: 16, waypoints: [[35.1, 129.0], [36.5, 142.0], [41.0, 170.0], [38.0, -145.0], [33.7, -118.2]], phase: 0.54, cycleSec: 6800 },
-  { name: 'QATARI LNG-7', type: 'LNG', flag: 'QA', origin: 'Ras Laffan', dest: 'Singapur', knots: 17, waypoints: [[25.9, 51.6], [26.2, 56.4], [18.5, 68.0], [6.0, 79.8], [1.3, 103.8]], phase: 0.19, cycleSec: 4900 },
-  { name: 'CAPE HORIZON', type: 'Kargo', flag: 'GR', origin: 'Singapur', dest: 'Santos', knots: 15, waypoints: [[1.3, 103.8], [-12.0, 76.0], [-29.9, 31.0], [-34.6, 18.2], [-28.0, -14.0], [-23.9, -46.3]], phase: 0.72, cycleSec: 7200 },
-  { name: 'EGE PIONEER', type: 'Tanker', flag: 'TR', origin: 'Novorossiysk', dest: 'İzmir', knots: 14, waypoints: [[44.7, 37.7], [42.4, 31.8], [41.1, 29.0], [39.8, 25.9], [38.4, 26.8]], phase: 0.36, cycleSec: 2800 },
-  { name: 'ATLANTIC VOYAGER', type: 'Konteyner', flag: 'US', origin: 'New York', dest: 'Santos', knots: 19, waypoints: [[40.6, -74.0], [25.0, -68.0], [4.0, -45.0], [-12.0, -37.0], [-23.9, -46.3]], phase: 0.61, cycleSec: 5200 },
-  { name: 'INDIAN TITAN', type: 'Tanker', flag: 'SA', origin: 'Jebel Ali', dest: 'Durban', knots: 15, waypoints: [[25.0, 55.1], [15.2, 54.4], [-2.0, 44.5], [-18.5, 39.2], [-29.8, 31.0]], phase: 0.83, cycleSec: 5100 },
-  { name: 'PANAMA EXPRESS', type: 'Konteyner', flag: 'PA', origin: 'Los Angeles', dest: 'New York', knots: 20, waypoints: [[33.7, -118.2], [18.5, -104.5], [8.9, -79.5], [22.0, -74.0], [40.6, -74.0]], phase: 0.41, cycleSec: 4700 },
-  { name: 'MALACCA GUARD', type: 'Kargo', flag: 'SG', origin: 'Singapur', dest: 'Şanghay', knots: 17, waypoints: [[1.3, 103.8], [9.5, 109.2], [19.2, 114.5], [31.2, 121.5]], phase: 0.08, cycleSec: 3900 },
-];
+interface DigitrafficVesselMeta {
+  mmsi?: number;
+  name?: string;
+  destination?: string;
+  shipType?: number;
+  callSign?: string;
+}
 
-function samplePolyline(pts: Array<[number, number]>, t: number): { lat: number; lng: number; heading: number } {
-  const segCount = pts.length - 1;
-  const scaled = Math.max(0, Math.min(0.9999, t)) * segCount;
-  const i = Math.floor(scaled);
-  const f = scaled - i;
-  const a = pts[i]!;
-  const b = pts[i + 1]!;
-  const lat = a[0] + (b[0] - a[0]) * f;
-  const lng = a[1] + (b[1] - a[1]) * f;
-  const heading = (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI;
-  return { lat, lng, heading: (heading + 360) % 360 };
+function classifyShipType(code?: number): MaritimeVessel['vesselType'] {
+  if (typeof code !== 'number') return 'Kargo';
+  if (code >= 80 && code <= 89) return code === 84 ? 'LNG' : 'Tanker';
+  if (code >= 70 && code <= 79) return 'Konteyner';
+  return 'Kargo';
+}
+
+function flagFromMmsi(mmsi: number): string {
+  const mid = String(mmsi).slice(0, 3);
+  const map: Record<string, string> = {
+    '230': 'FI',
+    '265': 'SE',
+    '266': 'SE',
+    '276': 'EE',
+    '211': 'DE',
+    '218': 'DE',
+    '244': 'NL',
+    '245': 'NL',
+    '257': 'NO',
+    '258': 'NO',
+    '219': 'DK',
+    '220': 'DK',
+    '271': 'TR',
+    '273': 'RU',
+    '232': 'GB',
+    '235': 'GB',
+    '255': 'PT',
+    '209': 'CY',
+    '249': 'MT',
+    '538': 'MH',
+    '636': 'LR',
+    '351': 'PA',
+    '352': 'PA',
+  };
+  return map[mid] ?? 'INT';
+}
+
+interface MaritimeCachePayload {
+  vessels: MaritimeVessel[];
+  live: boolean;
+}
+
+const CACHE_KEY = 'maritime:digitraffic:v2';
+const TTL_MS = 60_000;
+
+async function fetchDigitrafficAis(): Promise<MaritimeCachePayload> {
+  const fromMs = Date.now() - 10 * 60_000;
+  const headers = {
+    Accept: 'application/json',
+    'Accept-Encoding': 'gzip',
+    'Digitraffic-User': 'HerSeyIstatistik/1.0',
+  };
+
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 7500);
+  try {
+    const [locRes, vesRes] = await Promise.all([
+      fetch(`https://meri.digitraffic.fi/api/ais/v1/locations?from=${fromMs}`, {
+        headers,
+        signal: ctrl.signal,
+        cache: 'no-store',
+      }),
+      fetch('https://meri.digitraffic.fi/api/ais/v1/vessels', {
+        headers,
+        signal: ctrl.signal,
+        cache: 'no-store',
+      }).catch(() => null),
+    ]);
+
+    if (!locRes.ok) throw new Error(`Digitraffic HTTP ${locRes.status}`);
+    const locJson = (await locRes.json()) as { features?: DigitrafficLocationFeature[] };
+    const metaList = vesRes && vesRes.ok
+      ? ((await vesRes.json()) as DigitrafficVesselMeta[])
+      : [];
+
+    const metaByMmsi = new Map<number, DigitrafficVesselMeta>();
+    for (const m of metaList) {
+      if (typeof m.mmsi === 'number') metaByMmsi.set(m.mmsi, m);
+    }
+
+    const vessels: MaritimeVessel[] = [];
+    for (const f of locJson.features ?? []) {
+      const coords = f.geometry?.coordinates;
+      const props = f.properties;
+      const mmsi = props?.mmsi ?? f.mmsi;
+      if (!coords || typeof mmsi !== 'number') continue;
+      const [lng, lat] = coords;
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+      const sog = typeof props?.sog === 'number' ? props.sog : 0;
+      if (sog < 0.5) continue; // Keep actively underway vessels
+
+      const meta = metaByMmsi.get(mmsi);
+      const heading =
+        typeof props?.heading === 'number' && props.heading >= 0 && props.heading <= 360
+          ? props.heading
+          : typeof props?.cog === 'number'
+          ? props.cog
+          : 0;
+
+      vessels.push({
+        id: `ais-${mmsi}`,
+        name: meta?.name?.trim() || `MMSI ${mmsi}`,
+        vesselType: classifyShipType(meta?.shipType),
+        lat: Number(lat.toFixed(4)),
+        lng: Number(lng.toFixed(4)),
+        headingDeg: Math.round(heading) % 360,
+        speedKnots: Number(sog.toFixed(1)),
+        originPort: 'Baltık / Kuzey Avrupa AIS',
+        destPort: meta?.destination?.trim() || 'Seyir Halinde',
+        flag: flagFromMmsi(mmsi),
+      });
+
+      if (vessels.length >= 80) break;
+    }
+
+    return { vessels, live: vessels.length > 0 };
+  } catch {
+    return { vessels: [], live: false };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export async function GET() {
-  const nowSec = Date.now() / 1000;
-  const vessels: MaritimeVessel[] = LANES.map((lane, idx) => {
-    const t = (nowSec / lane.cycleSec + lane.phase) % 1;
-    const pos = samplePolyline(lane.waypoints, t);
-    return {
-      id: `ais-${idx}`,
-      name: lane.name,
-      vesselType: lane.type,
-      lat: pos.lat,
-      lng: pos.lng,
-      headingDeg: pos.heading,
-      speedKnots: lane.knots,
-      originPort: lane.origin,
-      destPort: lane.dest,
-      flag: lane.flag,
-    };
-  });
+  const result = await swrFetch<MaritimeCachePayload>(
+    CACHE_KEY,
+    TTL_MS,
+    fetchDigitrafficAis,
+    10 * 60_000
+  );
 
-  return NextResponse.json({
-    source: 'fallback',
-    updatedAt: Date.now(),
-    vessels,
-    ports: MAJOR_PORTS,
-  });
+  const hasLive = result.data.live && result.data.vessels.length > 0;
+  const source: LayerSourceMode = hasLive
+    ? result.fromCache
+      ? 'cache'
+      : 'live'
+    : 'fallback';
+  const status = hasLive ? (result.fromCache ? 'CACHED' : 'LIVE') : 'UNAVAILABLE';
+
+  return NextResponse.json(
+    {
+      source,
+      status,
+      sourceName: 'Fintraffic Digitraffic Marine AIS (CC 4.0)',
+      updatedAt: result.cachedAt,
+      vessels: result.data.vessels,
+      ports: MAJOR_PORTS,
+    },
+    { headers: { 'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=180' } }
+  );
 }

@@ -20,7 +20,7 @@ interface GlobalBriefingModalProps {
 }
 
 interface BriefingResult {
-  mode: 'LIVE' | 'MOCK_LOCAL';
+  mode: 'LIVE' | 'LOCAL';
   provider: string;
   generatedAt: string;
   result: string;
@@ -174,7 +174,7 @@ export default function GlobalBriefingModal({
                       : 'border-amber-400/40 bg-amber-500/15 text-amber-200'
                   }`}
                 >
-                  {data.mode === 'LIVE' ? 'LIVE AI' : 'MODEL / KURAL TABANLI'}
+                  {data.mode === 'LIVE' ? 'LIVE AI' : 'LOCAL · Kural Tabanlı Özet'}
                 </span>
               </div>
               <pre className="whitespace-pre-wrap font-sans text-xs leading-relaxed text-slate-100">
